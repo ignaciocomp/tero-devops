@@ -171,7 +171,7 @@ variable "container_insights" {
 # ── Alarmas ──
 
 variable "alarm_emails" {
-  description = "Mails que reciben los avisos de las alarmas. No se versionan: van en -var o en TF_VAR_alarm_emails. Cada mail tiene que confirmar la suscripción desde el aviso de AWS."
+  description = "Mails que reciben los avisos de las alarmas. No se versionan: van en infra/alarmas.auto.tfvars, que git ignora (ver alarmas.auto.tfvars.example). Cada mail tiene que confirmar la suscripción desde el aviso de AWS."
   type        = list(string)
   default     = []
 

@@ -6,7 +6,7 @@ Hay una alarma por servicio: ui, catalog, carts, orders, checkout y admin. Cada 
 
 - Se dispara si pasa el 85 % (`alarm_memory_percent`) en **3 minutos seguidos**.
 - Sin datos no se dispara: un servicio sin tareas lo detecta la [alarma de 5xx](alarma-5xx.md).
-- Avisa por mail (tópico `tero-<ambiente>-alarmas`) al dispararse y al volver a OK.
+- Avisa por mail (tópico `tero-<ambiente>-alarmas`) al dispararse y al volver a OK. El mail trae el link a este runbook.
 
 Está definida en `infra/observability.tf`.
 
@@ -14,7 +14,7 @@ Está definida en `infra/observability.tf`.
 
 Todavía ninguno: es un aviso previo. Si la memoria llega al 100 %, ECS mata la tarea (`OutOfMemoryError`) y arranca otra. Mientras tanto:
 
-- **Con una sola tarea** (Dev y Test), el servicio queda caído unos segundos y la tienda devuelve 5xx.
+- **Con una sola tarea** (Dev y Test), el servicio queda caído uno o dos minutos, entre que Fargate arranca la tarea nueva y pasa los health checks, y la tienda devuelve 5xx.
 - **Con dos** (Prod), atiende la otra.
 
 Si vuelve a pasar en cada tarea nueva, el servicio entra en un ciclo de reinicios.
@@ -55,7 +55,7 @@ aws cloudwatch set-alarm-state --alarm-name tero-<ambiente>-catalog-memoria \
   --state-value ALARM --state-reason "Prueba del runbook"
 ```
 
-**Con la métrica real, en Dev o Test.** Se baja el umbral por debajo de lo que usan los servicios. Todas las alarmas de memoria pasan a ALARM en 3 o 4 minutos, y vuelven a OK al aplicar de nuevo con el valor normal:
+**Con la métrica real, en Dev o Test.** Se baja el umbral por debajo de lo que usan los servicios. Todas las alarmas de memoria pasan a ALARM en 3 o 4 minutos, y vuelven a OK al aplicar de nuevo con el valor normal. Los mails salen de `alarmas.auto.tfvars` (ver el README de `infra/`), así que el apply no toca las suscripciones:
 
 ```bash
 terraform apply -var-file=envs/dev.tfvars -var="image_tag=<SHA desplegado>" -var="alarm_memory_percent=1"

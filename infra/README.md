@@ -281,7 +281,7 @@ terraform test -var-file=envs/dev.tfvars    # y lo mismo con test y prod
 - los dos caminos de IAM, y que en el lab las tareas van sin rol;
 - que la versión de cada clave llega a su secreto;
 - que no se acepten un `image_tag` que no sea un SHA, un admin abierto a internet ni un mapa de servicios incompleto;
-- las alarmas: una de 5xx y una de memoria por servicio, con sus umbrales, y que sin datos no se disparen;
+- las alarmas: una de 5xx, que también ve la tienda caída (los 503 sin target), y una de memoria por servicio, con sus umbrales, y que sin datos no se disparen;
 - que cada mail de `alarm_emails` se suscriba al tópico, y que no se acepten mails inválidos ni umbrales fuera de rango.
 
 ## Observabilidad
@@ -292,28 +292,30 @@ Está en `observability.tf`. Usa solo las métricas que AWS publica sin costo (`
 
 | Alarma | Se dispara si | Runbook |
 |---|---|---|
-| `tero-<ambiente>-alb-5xx` | Más del 5 % de los requests a la tienda terminan en 5xx (de un servicio o del ALB), en 3 de los últimos 5 minutos, con al menos 20 requests por minuto | [alarma-5xx.md](../docs/runbooks/alarma-5xx.md) |
+| `tero-<ambiente>-alb-5xx` | Más del 5 % de los requests al ALB público (la tienda y admin) terminan en 5xx, de un servicio o del ALB, en 3 de los últimos 5 minutos, con al menos 20 requests por minuto. También con la tienda entera caída (ui sin tareas) | [alarma-5xx.md](../docs/runbooks/alarma-5xx.md) |
 | `tero-<ambiente>-<servicio>-memoria` (una por servicio) | La tarea que más memoria usa pasa el 85 % de lo reservado, 3 minutos seguidos. Al 100 %, ECS la mata | [alarma-memoria.md](../docs/runbooks/alarma-memoria.md) |
 
 Las dos avisan al tópico de SNS `tero-<ambiente>-alarmas`, al dispararse y al volver a OK. Los umbrales se cambian por ambiente con `alarm_5xx_percent`, `alarm_min_requests` y `alarm_memory_percent`. Cada runbook explica cómo probar su alarma: solo el aviso, con `aws cloudwatch set-alarm-state`, o de punta a punta en Dev.
 
-**Quién recibe los avisos.** Los mails no se versionan:
+**Quién recibe los avisos.** Los mails no se versionan. Van en `infra/alarmas.auto.tfvars`, que git ignora y Terraform carga solo en cada `plan` y `apply` desde `infra/`, así ningún comando del README ni de los runbooks necesita pasarlos:
 
 ```bash
-export TF_VAR_alarm_emails='["persona@example.com"]'
-terraform apply -var-file=envs/dev.tfvars -var="image_tag=<SHA>"
+cp alarmas.auto.tfvars.example alarmas.auto.tfvars   # y poner los mails
 ```
 
-AWS manda un mail para confirmar la suscripción, y recién después llegan los avisos. Si alguien aplica sin la variable, Terraform borra las suscripciones. Por eso conviene dejarla exportada en la terminal desde la que se aplica, o pasarla en el CD.
+- **Sin ese archivo, un `apply` borra las suscripciones.** Lo tiene que tener quien aplica, en la carpeta desde la que aplica.
+- **Cada mail tiene que confirmar la suscripción:** AWS manda un mail con un link, y recién después llegan los avisos.
+- **En Test y Prod hay que confirmar de nuevo cada vez que se recrean**, porque el tópico es otro. Hasta que alguien confirma, las alarmas de ese ambiente no avisan. Antes de la defensa, confirmar los de Prod.
+- **Los mails aparecen en el plan**, porque son la clave de cada suscripción (`for_each` no acepta valores sensibles). Si algún día el CD aplica desde Actions, en este repo público, la variable tiene que salir de un secret y llevar un alias del equipo, no mails personales.
 
 ### Dashboard
 
 `terraform output dashboard_url` da el link. Se lee de arriba abajo:
 
-1. **Alarmas:** el estado de todas, de un vistazo.
+1. **Alarmas:** el estado de todas, de un vistazo. El texto de arriba lleva el link a los runbooks.
 2. **La tienda (ALB público):**
    - **Requests por minuto:** sirven de referencia; una caída brusca también es una señal.
-   - **Errores 5xx:** distingue los que devuelve un servicio de los del ALB. Un 503 del ALB indica que no hay tareas sanas.
+   - **Errores 5xx:** distingue los que devuelve un servicio de los del ALB. Un 503 del ALB indica que ui no tiene tareas sanas, o ninguna registrada.
    - **Latencia p50 y p95.**
 3. **Cada servicio:** CPU y memoria por servicio. La memoria tiene marcado el umbral de la alarma.
 4. **Los datos:** CPU, conexiones y espacio libre de PostgreSQL, y CPU y conexiones de Redis. Muchas conexiones de golpe suelen ser reconexiones después de un corte.
