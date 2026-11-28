@@ -1,5 +1,6 @@
 # CI de Tero: gates de seguridad y calidad, build y escaneo de las seis imágenes, prueba de
-# humo con docker compose y publicación en GHCR. Decisiones y umbrales: docs/adr/0003-ci-y-quality-gates.md
+# humo y pruebas de integración (Newman) con docker compose, y publicación en GHCR.
+# Decisiones y umbrales: docs/adr/0003-ci-y-quality-gates.md
 #
 # Orden: secretos, sast y dependencias corren en paralelo. Si pasan los tres, imagenes construye,
 # escanea y prueba las imágenes. Solo en push a main, publicar sube a GHCR exactamente los tar
@@ -32,6 +33,13 @@ env:
   GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
   SEMGREP_IMAGE: semgrep/semgrep:1.186.0@sha256:6e1b04340e60e910fbb4ddbf3c857ab0918f064417ad5ac530014ccb3cf8c8f1
   TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+  # Newman corre con npx sobre la imagen oficial de Node: la imagen postman/newman quedó en la
+  # 6.1.3, sobre Node 16, que no tiene soporte desde 2023 (ver el ADR 0003). La versión de Newman
+  # va fija, y sus dependencias también: npm instala solo versiones publicadas antes de
+  # NEWMAN_DEPS_BEFORE. Para actualizar, se cambian los tres juntos y se vuelve a probar.
+  NEWMAN_IMAGE: node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
+  NEWMAN_VERSION: "6.2.3"
+  NEWMAN_DEPS_BEFORE: "2026-11-27T00:00:00Z"
   # Quality gate de análisis estático: máximo de hallazgos WARNING/MEDIUM de Semgrep.
   # Se cambia con un PR (queda en el historial), no con una variable del repositorio.
   # Es la línea base del 2026-11-22: 1 hallazgo (yarn-missing-minimal-age-gate en
@@ -197,7 +205,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   imagenes:
-    name: Imágenes (build, escaneo y prueba de humo)
+    name: Imágenes (build, escaneo, prueba de humo y Newman)
     needs: [secretos, sast, dependencias]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -320,6 +328,7 @@ jobs:
           } > .env
 
       - name: Levantar el stack con las imágenes escaneadas
+        id: stack
         run: |
           docker compose -p tero up -d --no-build --quiet-pull
           # Cada contenedor tiene que correr exactamente la imagen que se escaneó
@@ -336,6 +345,73 @@ jobs:
 
       - name: Prueba de humo
         run: bash scripts/smoke-test.sh tero
+
+      - name: Pruebas de integración (Newman)
+        id: newman
+        # También si falló la prueba de humo: con el stack arriba, el reporte dice qué tramos del
+        # flujo de compra andan y cuáles no. Si una aserción falla, Newman sale con 1 y frena el job.
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          mkdir -p "$RUNNER_TEMP/newman"
+          # Newman entra por la red de compose del proyecto "tero" (<proyecto>_default) y llama a
+          # ui:8080, igual que en Docker Desktop. Corre con el usuario del runner, así el reporte no
+          # queda como root. npm_config_before: npm instala las dependencias de Newman como estaban
+          # en esa fecha, así cada corrida usa las mismas. ignore-scripts: ninguna ejecuta scripts
+          # al instalarse.
+          set +e
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e npm_config_before="$NEWMAN_DEPS_BEFORE" -e npm_config_ignore_scripts=true \
+            -e npm_config_update_notifier=false \
+            --network tero_default \
+            -v "$GITHUB_WORKSPACE/tests/newman:/etc/newman:ro" -v "$RUNNER_TEMP/newman:/out" \
+            -w /etc/newman "$NEWMAN_IMAGE" \
+            npx --yes "newman@$NEWMAN_VERSION" run tero.postman_collection.json \
+            --env-var baseUrl=http://ui:8080 --timeout-request 10000 \
+            --reporters cli,junit,json \
+            --reporter-junit-export /out/newman.xml --reporter-json-export /out/newman.json
+          estado=$?
+          set -e
+          # El resumen sale del reporte JSON, que no se sube: trae los cuerpos de las respuestas.
+          reporte="$RUNNER_TEMP/newman/newman.json"
+          {
+            echo "## Pruebas de integración (Newman)"
+            if [ -f "$reporte" ]; then
+              total="$(jq '.run.stats.assertions.total // 0' "$reporte")"
+              fallidas="$(jq '.run.stats.assertions.failed // 0' "$reporte")"
+              requests="$(jq '.run.stats.requests.total // 0' "$reporte")"
+              echo "Aserciones que pasaron: **$((total - fallidas)) de $total**, en $requests requests. El reporte JUnit queda en el artifact \`newman\`."
+              if [ "$(jq '.run.failures | length' "$reporte")" -gt 0 ]; then
+                echo
+                echo "| Request | Prueba | Detalle |"
+                echo "|---|---|---|"
+                # Cada celda en una línea y con los | escapados: un salto de línea (también un \r
+                # suelto, de una página de error con CRLF) o un | cortarían la tabla.
+                jq -r 'def celda: tostring | gsub("[\r\n]+"; " ") | gsub("[|]"; "\\|");
+                  .run.failures[]
+                  | "| \(.source.name // "-" | celda) | \(.error.test // .error.name // "-" | celda) | \(.error.message // "" | celda) |"' "$reporte"
+              fi
+            else
+              echo "Newman terminó sin reporte (código $estado): ver el log de este paso."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Sin ninguna aserción, Newman también sale con 0: pasa con una colección que quedó sin
+          # tests por un error al editarla. Eso tiene que frenar el job igual.
+          if [ "$estado" -eq 0 ] && [ "${total:-0}" -eq 0 ]; then
+            echo "::error::Newman no corrió ninguna aserción"
+            estado=1
+          fi
+          exit "$estado"
+
+      - name: Subir el reporte de Newman
+        # Solo si Newman corrió: si falló algo antes, no hay reporte que subir.
+        if: ${{ !cancelled() && steps.newman.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: newman
+          path: ${{ runner.temp }}/newman/newman.xml
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Diagnóstico si algo falló
         if: ${{ failure() }}
@@ -477,7 +553,7 @@ jobs:
             echo "| Secretos (Gitleaks, todo el historial) | $(estado "$SECRETOS") |"
             echo "| SAST y quality gate (Semgrep) | $(estado "$SAST") |"
             echo "| Dependencias (Trivy fs) | $(estado "$DEPENDENCIAS") |"
-            echo "| Imágenes: escaneo y prueba de humo | $(estado "$IMAGENES") |"
+            echo "| Imágenes: escaneo, prueba de humo y Newman | $(estado "$IMAGENES") |"
             echo "| Publicación en GHCR | $publicacion |"
             if [ -n "$PUBLICADAS" ]; then
               echo
