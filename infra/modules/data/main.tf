@@ -118,6 +118,10 @@ resource "aws_vpc_security_group_ingress_rule" "redis" {
 # sin romper nada más que esa compra. Con contraseña (AUTH) y TLS, como pide el ADR 0004: por eso
 # es un replication group, porque aws_elasticache_cluster no permite ni una cosa ni la otra. La
 # contraseña llega efímera y se escribe con auth_token_wo: no queda en el estado.
+#
+# Al rotar, ElastiCache usa ROTATE si no se le dice otra cosa: agrega la clave nueva y conserva la
+# anterior. Queda explícito para que se lea acá. SET no sirve con este diseño: exige mandar la misma
+# clave del último ROTATE, y el valor efímero cambia en cada corrida.
 resource "aws_elasticache_replication_group" "this" {
   replication_group_id = var.name
   description          = "Redis de checkout en ${var.name}"
@@ -137,6 +141,7 @@ resource "aws_elasticache_replication_group" "this" {
   transit_encryption_enabled = true
   auth_token_wo              = var.redis_password
   auth_token_wo_version      = var.redis_password_version
+  auth_token_update_strategy = "ROTATE"
 
   apply_immediately = var.apply_immediately
 }

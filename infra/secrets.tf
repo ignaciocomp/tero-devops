@@ -17,6 +17,8 @@
 #   orders y admin.
 # - admin_secret_version: clave del panel y de los JWT nuevas, y redespliegue de admin.
 # - redis_password_version: clave nueva en ElastiCache y en el secreto, y redespliegue de checkout.
+#   ElastiCache rota con ROTATE: la clave anterior sigue entrando hasta la rotación siguiente. Para
+#   revocar una que se filtró, se sube la versión dos veces, en dos apply.
 #
 # El valor efímero cambia en cada corrida y solo se escribe al crear el recurso o al subir la
 # versión. Si una corrida escribe un solo lado (se reemplaza la base o Redis, o un apply falla en
@@ -83,8 +85,13 @@ resource "aws_secretsmanager_secret" "redis" {
   recovery_window_in_days = var.secret_recovery_window_days
 }
 
+# Espera a que exista el replication group, que tarda varios minutos. Si no, el secreto se escribe
+# enseguida, y si el replication group falla o vence la sesión, el apply siguiente lo crea con
+# otra clave. El secreto de la base ya espera a RDS, porque usa db_username.
 resource "aws_secretsmanager_secret_version" "redis" {
   secret_id                = aws_secretsmanager_secret.redis.id
   secret_string_wo         = jsonencode({ password = ephemeral.random_password.redis.result })
   secret_string_wo_version = var.redis_password_version
+
+  depends_on = [module.data]
 }
