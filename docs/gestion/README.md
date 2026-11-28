@@ -3,7 +3,7 @@
 - **Tablero:** [Tero - Obligatorio DevOps](https://github.com/users/ignaciocomp/projects/2), un GitHub Project con dos vistas: Tablero (las columnas) y Tabla (cada issue con su columna, responsable y etiquetas).
 - **Visibilidad:** privado al 2026-11-28. Lo ven los dos integrantes; para cualquier otra persona, el link da 404. Por eso la evidencia es lo que queda en el repo: las [capturas](#capturas) y la [evolución](#evolución-del-tablero) de este documento.
 - **Referencias:** los #N son issues y PRs de este repo. Dentro de un archivo, GitHub no los convierte en links: se abren en `https://github.com/ignaciocomp/tero-devops/issues/N`, que lleva al PR cuando el número es de un PR.
-- **Datos al:** 2026-11-28 17:21, hora de Uruguay. Se regeneran con [`scripts/historial-tablero.sh`](../../scripts/historial-tablero.sh), como se explica en [de dónde salen los datos](#de-dónde-salen-los-datos).
+- **Datos al:** 2026-11-28 18:31, hora de Uruguay. Se regeneran con [`scripts/historial-tablero.sh`](../../scripts/historial-tablero.sh), como se explica en [de dónde salen los datos](#de-dónde-salen-los-datos).
 
 ## Cómo trabajamos
 
@@ -62,7 +62,7 @@ El Project no tiene campos de fecha ni de iteración, y el repo no usa milestone
 | Momento | Issue | Fecha | Archivo | Qué cambió |
 |---|---|---|---|---|
 | Inicio | [#8](https://github.com/ignaciocomp/tero-devops/issues/8) | — (el tablero se armó el 22/11) | No hay captura | Punto de partida: 36 issues, 3 en Hecho. El estado de ese día está reconstruido con el historial de GitHub, en la [evolución](#evolución-del-tablero) |
-| Primera captura | [#8](https://github.com/ignaciocomp/tero-devops/issues/8) | Pendiente: 28/11 | Pendiente: `tablero-2026-11-28.png` y `tablero-2026-11-28-tabla.png` | Pendiente |
+| Primera captura | [#8](https://github.com/ignaciocomp/tero-devops/issues/8) | 28/11, 18:30 | [`tablero-2026-11-28.png`](tablero-2026-11-28.png) (vista Tablero) y [`tablero-2026-11-28-tabla.png`](tablero-2026-11-28-tabla.png) (vista Tabla) | Desde el 22/11: de 3 a 11 en Hecho (el CI con sus tres escáneres, el informe de seguridad, la estrategia de ramas y la app para la nube), 7 En revisión (Terraform, la nube, logs, dashboard y alarmas, Newman y los checks del CI) y 4 issues nuevos que salieron de la revisión del #44. En la vista Tablero se ven las cuatro columnas con sus totales (19, 3, 7 y 11); las tarjetas que no entran siguen con scroll. La vista Tabla muestra las primeras 18 de las 40 filas |
 | Mitad | [#25](https://github.com/ignaciocomp/tero-devops/issues/25) | Pendiente: 29 o 30/11 | Pendiente | Pendiente |
 | Cierre | [#38](https://github.com/ignaciocomp/tero-devops/issues/38) | Pendiente: 6/12 | Pendiente | Pendiente |
 
@@ -90,7 +90,7 @@ El estado en un momento dado sale de repetir los eventos hasta ese minuto. Como 
 Para regenerarlo todo:
 
 ```bash
-bash scripts/historial-tablero.sh "2026-11-22 19:30" "2026-11-22 23:59" "2026-11-23 23:59" "2026-11-26 23:59" "2026-11-28 16:20" "2026-11-28 16:21"
+bash scripts/historial-tablero.sh "2026-11-22 19:30" "2026-11-22 23:59" "2026-11-23 23:59" "2026-11-26 23:59" "2026-11-28 16:20" "2026-11-28 16:21" "2026-11-28 18:30"
 ```
 
 - Solo lee: no mueve tarjetas ni toca issues.
@@ -111,6 +111,7 @@ Las columnas son lo que mostraba el tablero en cada momento. "Cerrados" es el tr
 | 2026-11-26 23:59, con el #42 mergeado | 25 | 1 | 7 | 3 | 36 | 10 | #9 a #14 y #22 |
 | 2026-11-28 16:20, antes de ponerlo al día | 29 | 1 | 7 | 3 | 40 | 11 | #9 a #14, #18 y #22 |
 | 2026-11-28 16:21, al día | 20 | 4 | 5 | 11 | 40 | 11 | — |
+| 2026-11-28 18:30, primera captura | 19 | 3 | 7 | 11 | 40 | 11 | — |
 
 - **22/11, inicio.** El tablero se armó una semana después del primer PR. Entre las 19:24 y las 19:28 entraron 36 issues, del #5 al #40: 3 en Hecho, 6 En curso, 1 En revisión y 26 Por hacer. Los #5, #6 y #7 entraron directo a Hecho y se cerraron a mano en el mismo minuto: son el trabajo de los PRs #1, #2 y #3, del 15 al 20/11, y cada uno lo dice en un comentario. En curso quedaron el #8, el propio tablero, y del #10 al #14, que iban en el #41, todavía sin abrir. En revisión, el #9, con el #4 ya abierto.
 - **22/11, 19:47.** Se abre el #41 y sus seis tarjetas (#10 a #14 y #22) pasan a En revisión en el mismo minuto. Hasta acá el tablero estaba al día.
@@ -118,6 +119,8 @@ Las columnas son lo que mostraba el tablero en cada momento. "Cerrados" es el tr
 - **28/11, 16:19.** Entran los #47 a #50, que salieron de la revisión del #44.
 - **28/11, 16:21.** Se mueven 16 tarjetas en 20 segundos. Trece estaban atrasadas (la tabla que sigue). Las otras tres, #19, #23 y #25, pasan a En curso porque arrancan ahora: Newman, el primer despliegue en Dev y la captura de mitad.
 - **28/11, 16:29.** Se crea la vista Tablero, con una columna por Status, y la vista 1, la tabla con la que se creó el Project el 22/11, pasa a llamarse Tabla. Hasta ahí era la única vista: el tablero no se veía en columnas.
+- **28/11, 18:15 y 18:19.** El #19 y el #16 pasan a En revisión, al abrirse sus PRs (#51 y #54). A las 18:20 se mergea el #43, una de las partes del #24: su tarjeta sigue En revisión, porque falta la parte de CloudWatch, que llega con el #44.
+- **28/11, 18:30.** La primera captura, con el tablero al día: 19 Por hacer, 3 En curso, 7 En revisión y 11 Hecho.
 
 ### El atraso de cada tarjeta
 
@@ -137,7 +140,7 @@ Las fechas que cuentan para el trabajo son las de merge y de cierre: están en G
 
 ### PRs y sus fechas
 
-Estado al 28/11 17:21.
+Estado al 28/11 18:31.
 
 | PR | Qué trae | Abierto | Mergeado | Issues |
 |---|---|---|---|---|
@@ -147,7 +150,11 @@ Estado al 28/11 17:21.
 | [#4](https://github.com/ignaciocomp/tero-devops/pull/4) | Estrategia de ramas | 2026-11-22 18:49 | 2026-11-23 21:09 | `Closes #9` |
 | [#41](https://github.com/ignaciocomp/tero-devops/pull/41) | CI de seguridad y build | 2026-11-22 19:47 | 2026-11-23 21:10 | `Closes` #10 a #14 y #22 |
 | [#42](https://github.com/ignaciocomp/tero-devops/pull/42) | Logs en JSON | 2026-11-23 22:04 | 2026-11-26 23:00 | `Refs #24` |
-| [#43](https://github.com/ignaciocomp/tero-devops/pull/43) | Correcciones de los logs | 2026-11-27 00:09 | abierto | `Refs #24` |
+| [#43](https://github.com/ignaciocomp/tero-devops/pull/43) | Correcciones de los logs | 2026-11-27 00:09 | 2026-11-28 18:20 | `Refs #24` |
 | [#44](https://github.com/ignaciocomp/tero-devops/pull/44) | Base de Terraform | 2026-11-27 08:36 | abierto | `Refs #17` |
 | [#45](https://github.com/ignaciocomp/tero-devops/pull/45) | App para la nube | 2026-11-27 23:07 | 2026-11-28 14:14 | `Closes #18` |
 | [#46](https://github.com/ignaciocomp/tero-devops/pull/46) | Dashboard y alarmas | 2026-11-28 10:28 | abierto | `Refs #27`, `Refs #28` |
+| [#51](https://github.com/ignaciocomp/tero-devops/pull/51) | Pruebas de integración con Newman | 2026-11-28 18:14 | abierto | `Closes #19` |
+| [#52](https://github.com/ignaciocomp/tero-devops/pull/52) | Evidencia de que una aserción fallida frena el CI | 2026-11-28 18:14 | cerrado sin mergear, a propósito | `Refs #19` |
+| [#53](https://github.com/ignaciocomp/tero-devops/pull/53) | Este documento | 2026-11-28 18:15 | abierto | `Refs #25`, `Refs #8` |
+| [#54](https://github.com/ignaciocomp/tero-devops/pull/54) | Checks obligatorios del CI en `main` | 2026-11-28 18:19 | abierto | `Closes #16` |
