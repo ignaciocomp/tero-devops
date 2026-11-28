@@ -68,8 +68,8 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('responde 201', function () {",
-              "  pm.response.to.have.status(201);",
+              "pm.test('responde 200 (roto a propósito)', function () {",
+              "  pm.response.to.have.status(200);",
               "});",
               "",
               "// carts devuelve el mismo ítem que recibió: esto prueba que lo aceptó. Que lo guardó lo",
