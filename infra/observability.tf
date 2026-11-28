@@ -21,7 +21,8 @@ resource "aws_sns_topic" "alarms" {
 }
 
 # Cada mail recibe un pedido de confirmación de AWS, y recién después llegan los avisos. Los
-# mails no se versionan: van en -var o en TF_VAR_alarm_emails (ver el README).
+# mails no se versionan: van en infra/alarmas.auto.tfvars, que git ignora y Terraform carga solo
+# en cada plan y apply (ver el README). Un apply sin ese archivo borra las suscripciones.
 resource "aws_sns_topic_subscription" "email" {
   for_each = toset(var.alarm_emails)
 
@@ -32,15 +33,26 @@ resource "aws_sns_topic_subscription" "email" {
 
 # ── Alarma 1: errores 5xx de la tienda ────────────────────────────────────
 #
-# Lo que ve el cliente: el porcentaje de requests al ALB público que terminan en 5xx, sumando los
-# que devuelve un servicio (Target) y los que devuelve el propio ALB (por ejemplo, un 503 porque
-# no hay tareas sanas). Se dispara si pasa el umbral en 3 de los últimos 5 minutos, y solo con
-# al menos alarm_min_requests requests en el minuto: con poco tráfico, un solo error sería el
-# 100 %. Runbook: docs/runbooks/alarma-5xx.md
+# Lo que ve el cliente: el porcentaje de requests al ALB público (la tienda en el 80 y admin en el
+# 8081: las métricas van por LoadBalancer) que terminan en 5xx, sumando los que devuelve un
+# servicio (Target) y los que devuelve el propio ALB (por ejemplo, un 503 porque no hay tareas
+# sanas). Se dispara si pasa el umbral en 3 de los últimos 5 minutos, y solo con al menos
+# alarm_min_requests requests en el minuto: con poco tráfico, un solo error sería el 100 %.
+#
+# RequestCount cuenta solo los requests en los que el ALB pudo elegir un target. Con un target
+# group vacío (ui en 0 tareas, o tareas que nunca llegan a RUNNING), el ALB responde 503 por su
+# cuenta y RequestCount queda sin dato: por eso el total suma también HTTPCode_ELB_503_Count.
+# Así, la tienda entera caída da 100 %. Runbook: docs/runbooks/alarma-5xx.md
+
+locals {
+  runbooks_url = "https://github.com/ignaciocomp/tero-devops/blob/main/docs/runbooks"
+  # Requests por minuto, contando los 503 que el ALB responde sin target.
+  total_requests = "(FILL(requests, 0) + FILL(alb503, 0))"
+}
 
 resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
   alarm_name        = "${local.name}-alb-5xx"
-  alarm_description = "Más del ${var.alarm_5xx_percent} % de los requests a la tienda terminan en 5xx. Runbook: docs/runbooks/alarma-5xx.md"
+  alarm_description = "Más del ${var.alarm_5xx_percent} % de los requests al ALB público terminan en 5xx. Runbook: ${local.runbooks_url}/alarma-5xx.md"
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = var.alarm_5xx_percent
@@ -53,7 +65,18 @@ resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
     id          = "porcentaje"
     label       = "Requests con 5xx (%)"
     return_data = true
-    expression  = "IF(requests >= ${var.alarm_min_requests}, 100 * (FILL(target5xx, 0) + FILL(alb5xx, 0)) / requests, 0)"
+    expression  = "IF(${local.total_requests} >= ${var.alarm_min_requests}, 100 * (FILL(target5xx, 0) + FILL(alb5xx, 0)) / ${local.total_requests}, 0)"
+  }
+
+  metric_query {
+    id = "alb503"
+    metric {
+      namespace   = "AWS/ApplicationELB"
+      metric_name = "HTTPCode_ELB_503_Count"
+      dimensions  = { LoadBalancer = aws_lb.this.arn_suffix }
+      period      = 60
+      stat        = "Sum"
+    }
   }
 
   metric_query {
@@ -104,7 +127,7 @@ resource "aws_cloudwatch_metric_alarm" "memory" {
   for_each = toset(local.service_names)
 
   alarm_name        = "${local.name}-${each.key}-memoria"
-  alarm_description = "${each.key} usa más del ${var.alarm_memory_percent} % de la memoria reservada. Runbook: docs/runbooks/alarma-memoria.md"
+  alarm_description = "${each.key} usa más del ${var.alarm_memory_percent} % de la memoria reservada. Runbook: ${local.runbooks_url}/alarma-memoria.md"
 
   namespace   = "AWS/ECS"
   metric_name = "MemoryUtilization"
@@ -119,8 +142,8 @@ resource "aws_cloudwatch_metric_alarm" "memory" {
   threshold           = var.alarm_memory_percent
   evaluation_periods  = 3
   datapoints_to_alarm = 3
-  # Sin datos, el servicio no tiene tareas corriendo: eso lo ve la alarma de 5xx (503 del ALB),
-  # no esta.
+  # Sin datos, el servicio no tiene tareas corriendo: eso lo ve la alarma de 5xx (el 503 del ALB
+  # si es ui, o el que ui reenvía si es un backend), no esta.
   treat_missing_data = "notBreaching"
 
   alarm_actions = [aws_sns_topic.alarms.arn]
@@ -139,7 +162,7 @@ locals {
       {
         type = "text", x = 0, y = 0, width = 24, height = 2
         properties = {
-          markdown = "## Tero (${var.environment})\nPrimera fila: lo que ve el cliente en la tienda. Segunda: cada servicio. Tercera: la base y Redis. Abajo, los errores de los logs. Runbooks: `docs/runbooks/` en el repo."
+          markdown = "## Tero (${var.environment})\nArriba, el estado de las alarmas. Después, por filas: lo que ve el cliente (ALB público), cada servicio, la base y Redis, y los errores de los logs. En el Learner Lab, al final, los llamados entre servicios (ALB interno). [Runbooks](${local.runbooks_url})"
         }
       },
       {

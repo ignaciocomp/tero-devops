@@ -25,6 +25,11 @@ variables {
 run "alarmas_del_ambiente" {
   command = plan
 
+  # terraform test también carga alarmas.auto.tfvars: así la prueba no depende de si existe.
+  variables {
+    alarm_emails = []
+  }
+
   assert {
     condition     = toset(keys(aws_cloudwatch_metric_alarm.memory)) == toset(["ui", "catalog", "carts", "orders", "checkout", "admin"])
     error_message = "Tiene que haber una alarma de memoria por cada uno de los seis servicios."
@@ -49,8 +54,15 @@ run "alarmas_del_ambiente" {
   }
 
   assert {
-    condition     = strcontains(one([for q in aws_cloudwatch_metric_alarm.alb_5xx.metric_query : q.expression if q.return_data == true]), "requests >= ${var.alarm_min_requests}")
-    error_message = "La alarma de 5xx solo evalúa el porcentaje con al menos alarm_min_requests requests por minuto."
+    condition     = strcontains(one([for q in aws_cloudwatch_metric_alarm.alb_5xx.metric_query : q.expression if q.return_data == true]), "FILL(alb503, 0)) >= ${var.alarm_min_requests}")
+    error_message = "La alarma de 5xx solo evalúa el porcentaje con al menos alarm_min_requests requests por minuto, contando los 503 que el ALB responde sin target."
+  }
+
+  assert {
+    condition = contains(flatten([
+      for q in aws_cloudwatch_metric_alarm.alb_5xx.metric_query : [for m in q.metric : m.metric_name]
+    ]), "HTTPCode_ELB_503_Count")
+    error_message = "La alarma de 5xx tiene que ver la tienda caída: con el target group de ui vacío, RequestCount no tiene dato y solo sube HTTPCode_ELB_503_Count."
   }
 
   assert {
