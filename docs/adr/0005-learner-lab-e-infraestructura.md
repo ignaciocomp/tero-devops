@@ -11,19 +11,23 @@ Tero tiene que correr en AWS, en tres ambientes (Dev, Test y Prod), con ECS Farg
 - **AWS Academy Learner Lab:** sin costo para nosotros, con un crédito limitado, sesiones de 4 horas con credenciales temporales y un rol (`voclabs`) con permisos recortados.
 - **Una cuenta propia:** todos los permisos, pero con costo real y una tarjeta asociada.
 
-El 27/11 se probó en el lab lo que necesita el proyecto. Se usó `aws iam simulate-principal-policy` sobre `voclabs`, que lee las políticas y no crea nada, y además un `terraform plan` de Dev contra el lab (detalle en la revisión del PR #44):
+El 27/11 se probó en el lab lo que necesita el proyecto. Se usó `aws iam simulate-principal-policy` sobre `voclabs`, que lee las políticas y no crea nada, y además un `terraform plan` de Dev contra el lab. El 28/11 se repitió el simulador con todo lo que usa el código del PR #44 y del #46, con el contexto de Dev (detalle en el PR #44):
 
 | Acción | Resultado en el lab |
 |---|---|
 | ECS (cluster, servicios, `ListServiceDeployments`), ALB, NAT, EIP, CloudWatch Logs, Secrets Manager, S3 | Permitidas |
 | `rds:CreateDBInstance` con postgres `db.t3` y `db.t4g`, de micro a medium, con o sin Multi-AZ | Permitida. `db.m5.large`, denegada |
 | `elasticache:CreateCacheCluster` con `cache.t4g.micro` | Permitida |
+| `elasticache:CreateReplicationGroup` con `cache.t4g.micro`, Redis 7.1, TLS, AUTH y cifrado en reposo, y `ModifyReplicationGroup` para rotar la clave | Permitidas |
+| Lo que el provider lee o agrega: tags al crear, `DescribeListenerAttributes`, `ListSecretVersionIds` y `DescribeServiceDeployments` | Permitidas |
+| `iam:CreateServiceLinkedRole` para ECS, ELB, RDS y ElastiCache | Permitida. El de ECS no existía y se crea en el primer apply |
 | CloudWatch (alarmas y dashboard), SNS, Lambda y EventBridge | Permitidas |
 | `iam:CreateRole` | **Denegada** |
 | `iam:PassRole` sobre `LabRole` | Permitida |
 | `servicediscovery:CreateHttpNamespace` (Cloud Map, que usa Service Connect) | **Denegada** |
+| `servicequotas:GetServiceQuota` | **Denegada**: la cuota de Fargate no se puede leer |
 
-El simulador evalúa las políticas de IAM. Una cuota o un límite del lab puede aparecer recién al crear el recurso.
+El simulador evalúa las políticas de IAM. Una cuota o un límite del lab puede aparecer recién al crear el recurso. El 28/11 se hizo el primer apply de Dev, y anduvo (ver "Consecuencias").
 
 ## Decisión
 
@@ -47,11 +51,11 @@ La estimación usa precios de lista de `us-east-1`:
 
 | Ambiente | Por día, prendido |
 |---|---|
-| Dev | unos USD 5,8 |
-| Test | unos USD 5,8 |
-| Prod (NAT, Multi-AZ, dos tareas por servicio) | unos USD 9,2 |
+| Dev | unos USD 4,8 |
+| Test | unos USD 4,8 |
+| Prod (NAT, Multi-AZ, dos tareas por servicio) | unos USD 8,1 |
 
-Con los tres prendidos todo el día son unos USD 21 por día, y el crédito no llega a la defensa. Por eso, solo Dev queda prendido.
+Incluye los dos ALB y deja afuera Container Insights, que queda apagado. Con los tres prendidos todo el día son unos USD 17,7 por día, y el crédito no llega a la defensa. Por eso, solo Dev queda prendido.
 
 Además, la cuota de Fargate por defecto es de 6 vCPU por cuenta:
 
@@ -59,6 +63,18 @@ Además, la cuota de Fargate por defecto es de 6 vCPU por cuenta:
 - Prod usa 2,75, y un despliegue de Prod llega por un rato al doble (`deployment_maximum_percent = 200`).
 
 Con los tres prendidos, un despliegue de Prod puede no entrar en la cuota.
+
+### En qué cuenta
+
+Los tres ambientes y el bucket del estado van en el lab de Nacho (`ignaciocomp`). Un solo lab evita dos estados y dos juegos de credenciales en el CD.
+
+### Rotación de las claves
+
+Ninguna clave rota sola (ver "Alternativas"). Con la rotación de RDS se pierde también lo que limitaba la vida de una clave robada por el riesgo de `require` del [ADR 0004](0004-tls-y-credenciales-hacia-los-datos.md). Por eso se rotan a mano, con el procedimiento del README de `infra/` ("Rotar una clave"):
+
+- **Las tres claves de Dev** (`db_password_version`, `admin_secret_version` y `redis_password_version`) se rotan cuando se revisa el riesgo de `require`: antes de desplegar Prod, y a más tardar el 2026-12-31.
+- **Test y Prod** estrenan claves cada vez que se vuelven a crear, así que solo se rotan si un ambiente queda prendido más de un mes.
+- **Cualquier ambiente**, en el momento, si una clave pudo quedar expuesta: en un log, en un issue, en el chat o en una captura.
 
 ### Riesgos aceptados
 
@@ -72,11 +88,12 @@ Son hallazgos reales de Semgrep que quedan con `nosemgrep`, según el caso "ries
 
 Los `nosemgrep` de `aws-cloudwatch-log-group-unencrypted` y `aws-secretsmanager-secret-unencrypted` no son riesgos aceptados, son **falsos positivos**: CloudWatch Logs y Secrets Manager ya cifran con claves de AWS, y la regla solo pide una clave propia de KMS.
 
-`trivy config` (que el CI no corre) marca además tres cosas:
+`trivy config` (que el CI no corre) marca además cuatro cosas:
 
 - La salida abierta de los servicios, que la necesitan para bajar imágenes de GHCR y llamar a las APIs de AWS. Achicarla pide endpoints de VPC y un registry dentro de AWS.
 - La base sin autenticación IAM: los servicios usan usuario y contraseña, con TLS ([ADR 0004](0004-tls-y-credenciales-hacia-los-datos.md)).
 - El tópico de SNS de las alarmas sin KMS. CloudWatch no puede publicar en un tópico cifrado con la clave que maneja AWS (`aws/sns`), así que haría falta una CMK propia, con su costo y una política de clave. Los avisos solo dicen qué alarma cambió de estado.
+- La VPC sin Flow Logs. Queda pendiente. En el lab tienen que ir a un bucket S3: mandarlos a CloudWatch Logs pide un rol que confíe en el servicio de Flow Logs, y la confianza de `LabRole` no lo incluye.
 
 ## Alternativas
 
@@ -89,6 +106,8 @@ Los `nosemgrep` de `aws-cloudwatch-log-group-unencrypted` y `aws-secretsmanager-
 ## Consecuencias
 
 - Las credenciales del lab duran lo que la sesión (4 horas). Cada `plan` o `apply` necesita las credenciales de una sesión activa, y el CD (#26) también.
-- El bucket del estado vive en la cuenta del lab de una persona, y la otra no tiene acceso a esa cuenta. Hay que definir de quién es la cuenta donde viven los ambientes (ver el README de `infra/`).
-- Si el lab se reinicia o se termina el crédito, los ambientes se pierden. El Terraform y los secretos generados permiten volver a crearlos, pero los datos de la base se pierden, salvo los snapshots de Prod.
+- Todo vive en el lab de Nacho. Franco no puede hacer `plan` ni `apply` sin las credenciales de una sesión de ese lab.
+- Las claves se generan en cada corrida y solo se escriben al crear el recurso o al subir su versión. Si una corrida escribe solo un lado (la base o Redis se reemplazan, o un `apply` falla en el medio), el recurso y su secreto quedan con claves distintas. Se arregla subiendo la versión de esa clave (README de `infra/`, "Rotar una clave").
+- Si se hace un Reset del lab o se termina el crédito, se pierde todo lo de la cuenta: los ambientes, los snapshots de Prod y el bucket del estado. El Terraform permite volver a crearlos desde cero, con claves nuevas, pero los datos de la base se pierden.
+- El primer apply de un ambiente nuevo va en tres pasos, porque RDS crea solo la base `orders` (README de `infra/`, "Primer apply de un ambiente"). Así se levantó Dev el 28/11, y contra `ui_url` pasaron los 12 requests del flujo de compra (catálogo, carrito, checkout y orden), con TLS hacia la base y hacia Redis. Automatizarlo queda para el #23.
 - El crédito que quede no alcanza para tener Test y Prod prendidos de forma permanente.

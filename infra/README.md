@@ -4,7 +4,9 @@ La misma configuración levanta los tres ambientes (Dev, Test y Prod) en AWS. Ca
 
 Los ambientes corren en el **AWS Academy Learner Lab**. La decisión, lo que se probó y los riesgos aceptados están en el [ADR 0005](../docs/adr/0005-learner-lab-e-infraestructura.md).
 
-> **Antes del primer `apply`:** tiene que estar en `main` el #45 (TLS hacia la base y Redis con contraseña). RDS con PostgreSQL 16 rechaza las conexiones sin TLS, y Redis pide contraseña.
+> Las imágenes que se despliegan tienen que incluir el #45 (TLS hacia la base y Redis con contraseña), que ya está en `main`: RDS con PostgreSQL 16 rechaza las conexiones sin TLS, y Redis pide contraseña. Un `image_tag` anterior a ese merge no se conecta.
+>
+> **El primer apply de un ambiente nuevo va en tres pasos** (ver "Primer apply de un ambiente"): RDS crea solo la base `orders`, y catalog y carts no arrancan sin `catalogdb` y `cartdb`.
 
 ## Qué crea cada ambiente
 
@@ -58,31 +60,47 @@ Las credenciales del lab duran lo que la sesión, unas 4 horas:
 2. En **AWS Details**, copiar el bloque de **AWS CLI** en `~/.aws/credentials`. Trae `aws_access_key_id`, `aws_secret_access_key` y `aws_session_token`.
 3. Comprobar con `aws sts get-caller-identity`. Tiene que mostrar el rol `voclabs`.
 
-Cuando vence la sesión, Terraform falla con `ExpiredToken`: hay que repetir los pasos 1 y 2. Nunca se commitean las credenciales, y tampoco se pegan en un issue ni en el chat.
+La región no viene en ese bloque, y `aws ecs` o `aws rds` la piden. Se configura una sola vez: `aws configure set region us-east-1`.
+
+Cuando vence la sesión, Terraform falla con `ExpiredToken`: hay que repetir los pasos 1 y 2. Antes de un apply largo (el primero de un ambiente tarda unos 15 minutos), conviene apretar **Start Lab** para reiniciar el reloj de 4 horas y volver a copiar las credenciales. Nunca se commitean las credenciales, y tampoco se pegan en un issue ni en el chat.
+
+#### Si la sesión vence en medio de un apply
+
+Repetir los pasos 1 y 2 no alcanza. Sin credenciales, Terraform no puede subir el estado ni soltar el lock: deja el estado en `errored.tfstate`, en la carpeta donde se corrió, y lo que estaba esperando (la base, el replication group o un servicio) queda *tainted*. En este orden:
+
+1. Renovar las credenciales y comprobarlas con `aws sts get-caller-identity`.
+2. `terraform force-unlock <ID>`, con el ID del lock que sale en el error. Va primero porque `state push` también toma el lock.
+3. `terraform state push errored.tfstate`. Aplicar sin subirlo bifurca el estado.
+4. `terraform plan`, y revisar lo que quedó *tainted*. Si el plan crea o reemplaza la base o el replication group sin su `aws_secretsmanager_secret_version`, o al revés, se sube la versión de esa clave en el mismo apply (ver "Si la base o Redis quedan con otra clave que el secreto").
 
 ### Qué queda prendido
 
-Según la estimación del ADR 0005, Dev y Test cuestan unos USD 5,8 por día cada uno, y Prod unos 9,2. Con los tres prendidos todo el día, el crédito no llega a la defensa. Por eso:
+Según la estimación del ADR 0005, Dev y Test cuestan unos USD 4,8 por día cada uno, y Prod unos 8,1. Con los tres prendidos todo el día, el crédito no llega a la defensa. Por eso:
 
 - **Dev** queda prendido.
 - **Test y Prod** se levantan para las corridas del CD y para la defensa, y se destruyen después (ver "Apagar un ambiente").
 
 Además, la cuota de Fargate por defecto es de 6 vCPU, y con los tres ambientes prendidos un despliegue de Prod puede no entrar.
 
-### Pendiente de definir
+### En qué cuenta
 
-- **De quién es la cuenta.** Cada persona tiene su propio lab, y el bucket del estado vive en una cuenta. Los ambientes van en la cuenta de una sola persona, y la otra no puede hacer `plan` ni `apply` sin esas credenciales.
+Cada persona tiene su propio lab. Los tres ambientes y el bucket del estado van en **el lab de Nacho** (`ignaciocomp`). Así, el `plan` y el `apply` se corren con las credenciales de una sesión de ese lab, y el CD (#26) también.
 
 ## Uso
 
 Requisitos: Terraform 1.11 o posterior (por los atributos write-only) y credenciales de AWS en el entorno.
+
+Los comandos están en bash. En Windows, dos cuidados:
+
+- **Git Bash:** el CLI de AWS termina la salida con CRLF, así que un `$(aws ... --output text)` deja un `\r` al final. Se saca con `| tr -d '\r'`, como en el paso 1.
+- **PowerShell 5.1:** un argumento con un punto, como `-var-file=envs/dev.tfvars`, le llega cortado a Terraform (`-var-file=envs/dev` y `.tfvars`). Pasa igual con `-backend-config=...`, `-out=...` y `-target=...`. Van entre comillas: `"-var-file=envs/dev.tfvars"`.
 
 ### 1. Crear el bucket del estado (una sola vez, a mano)
 
 Es lo único que no crea Terraform: el estado tiene que existir antes que todo lo demás.
 
 ```bash
-export TF_STATE_BUCKET="tero-tfstate-$(aws sts get-caller-identity --query Account --output text)"
+export TF_STATE_BUCKET="tero-tfstate-$(aws sts get-caller-identity --query Account --output text | tr -d '\r')"
 aws s3api create-bucket --bucket "$TF_STATE_BUCKET" --region us-east-1
 aws s3api put-bucket-versioning --bucket "$TF_STATE_BUCKET" --versioning-configuration Status=Enabled
 aws s3api put-public-access-block --bucket "$TF_STATE_BUCKET" \
@@ -109,6 +127,80 @@ terraform apply dev.tfplan
 - **El `apply` espera a que terminen los despliegues** (`wait_for_steady_state`). Si las tareas nuevas no arrancan, ECS vuelve a la versión anterior y el `apply` falla.
 - **Los planes guardados** (`*.tfplan`) no se commitean.
 
+### Primer apply de un ambiente
+
+RDS crea solo la base `orders`. catalog sale con error si no encuentra `catalogdb`, y carts no levanta sin `cartdb` y su tabla `cart_items`, que en compose crea `init-db.sql`. Con `wait_for_steady_state`, el circuit breaker corta esos dos despliegues y el apply falla. Por eso, el primer apply de un ambiente (y cada vez que se recrea Test o Prod) va en tres pasos. Así se levantó Dev el 28/11, en PowerShell (`$dir` es una carpeta fuera del repo y `$sha`, el `image_tag`):
+
+**Fase 1: todo, con catalog y carts en 0.** Un `-var-file` aparte pisa solo `services`: es el mismo mapa del `.tfvars` del ambiente, con `desired_count = 0` en esos dos.
+
+```powershell
+@'
+services = {
+  ui       = { cpu = 256, memory = 512, desired_count = 1 }
+  catalog  = { cpu = 256, memory = 512, desired_count = 0 }
+  carts    = { cpu = 256, memory = 512, desired_count = 0 }
+  orders   = { cpu = 256, memory = 512, desired_count = 1 }
+  checkout = { cpu = 256, memory = 512, desired_count = 1 }
+  admin    = { cpu = 256, memory = 512, desired_count = 1 }
+}
+'@ | Set-Content -Encoding ascii "$dir\fase1.tfvars"
+terraform plan "-var-file=envs/dev.tfvars" "-var-file=$dir\fase1.tfvars" "-var=image_tag=$sha" "-out=dev.tfplan"
+terraform apply dev.tfplan
+```
+
+**Fase 2: una tarea única con `psql`** que crea `catalogdb`, `cartdb` y `cart_items`. Usa `LabRole` como rol de ejecución, la clave sale del secreto y la red es la de catalog: sus subredes, sus security groups (`app` y `db-clients`) y, en Dev y Test, IP pública, porque no hay NAT. `$dir\db-init.json` es esta task definition, con `<LabRole>`, `<db_address>` y `<db_secret_arn>` reemplazados (el ambiente va en `family` y en el grupo de logs):
+
+```json
+{
+  "family": "tero-dev-db-init",
+  "requiresCompatibilities": ["FARGATE"],
+  "networkMode": "awsvpc",
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "<LabRole>",
+  "containerDefinitions": [{
+    "name": "db-init",
+    "image": "public.ecr.aws/docker/library/postgres:16-alpine",
+    "essential": true,
+    "environment": [
+      { "name": "PGHOST", "value": "<db_address>" },
+      { "name": "PGUSER", "value": "retail_user" },
+      { "name": "PGDATABASE", "value": "orders" },
+      { "name": "PGSSLMODE", "value": "require" }
+    ],
+    "secrets": [{ "name": "PGPASSWORD", "valueFrom": "<db_secret_arn>:password::" }],
+    "entryPoint": ["sh", "-c"],
+    "command": ["psql -c 'CREATE DATABASE catalogdb'; psql -c 'CREATE DATABASE cartdb'; psql -v ON_ERROR_STOP=1 -d cartdb -c 'CREATE TABLE IF NOT EXISTS cart_items (customer_id VARCHAR(255) NOT NULL, item_id VARCHAR(255) NOT NULL, quantity INTEGER NOT NULL, unit_price INTEGER NOT NULL, PRIMARY KEY (customer_id, item_id))' && psql -l"],
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "/tero/dev/catalog",
+        "awslogs-region": "us-east-1",
+        "awslogs-stream-prefix": "db-init"
+      }
+    }
+  }]
+}
+```
+
+```powershell
+aws iam get-role --role-name LabRole --query Role.Arn --output text   # <LabRole>
+terraform output -raw db_address                                    # <db_address>
+terraform output -raw db_secret_arn                                 # <db_secret_arn>
+aws ecs register-task-definition --cli-input-json "file://$dir\db-init.json"
+$net = aws ecs describe-services --cluster tero-dev --services catalog --query 'services[0].networkConfiguration' --output json
+[IO.File]::WriteAllText("$dir\db-init-net.json", ($net -join "`n"))
+$task = aws ecs run-task --cluster tero-dev --launch-type FARGATE --task-definition tero-dev-db-init --network-configuration "file://$dir\db-init-net.json" --query 'tasks[0].taskArn' --output text
+aws ecs wait tasks-stopped --cluster tero-dev --tasks $task
+aws ecs describe-tasks --cluster tero-dev --tasks $task --query 'tasks[0].containers[0].exitCode'
+```
+
+El `wait` termina bien aunque falle `psql`: lo que importa es que el `exitCode` dé 0. Si no, el detalle está en `/tero/<ambiente>/catalog`, en los streams `db-init`.
+
+**Fase 3: el apply normal**, sin `fase1.tfvars`. Tiene que dar dos cambios: catalog y carts pasan a sus tareas. Con `force_new_deployment`, ECS arma un despliegue nuevo y reemplaza las tareas recién creadas, sin otro efecto.
+
+Automatizarlo es el #23.
+
 ### 3. Volver a una versión anterior
 
 Se aplica con el SHA que estaba antes:
@@ -130,22 +222,45 @@ Cada clave tiene su versión en el `.tfvars` de cada ambiente. Para rotar, se su
 | `admin_secret_version` | La contraseña del panel y la clave de los JWT, en `tero-<ambiente>/admin` | admin. Las sesiones abiertas se cierran |
 | `redis_password_version` | La contraseña de Redis, en ElastiCache y en `tero-<ambiente>/redis` | checkout |
 
-Terraform genera el valor nuevo, lo escribe y fuerza el despliegue de los servicios que lo usan, porque ECS lee los secretos solo al arrancar cada tarea. Mientras se despliegan, por unos segundos, las tareas viejas pueden fallar al abrir conexiones nuevas a la base. Ninguna clave rota sola.
+Terraform genera el valor nuevo, lo escribe y fuerza el despliegue de los servicios que lo usan, porque ECS lee los secretos solo al arrancar cada tarea. Con la base, desde que RDS cambia la clave hasta que terminan los despliegues (unos minutos), las tareas viejas fallan al abrir conexiones nuevas: admin, por ejemplo, cierra las inactivas a los 10 s. Conviene rotar cuando no hay uso.
+
+En Redis la clave anterior sigue entrando hasta la rotación siguiente, porque ElastiCache rota con `ROTATE` y guarda las dos últimas. Para revocar una que se filtró, se sube `redis_password_version` dos veces, en dos apply seguidos. Ninguna clave rota sola: cada cuánto se rotan está en el [ADR 0005](../docs/adr/0005-learner-lab-e-infraestructura.md#rotación-de-las-claves).
+
+#### Si la base o Redis quedan con otra clave que el secreto
+
+Terraform no guarda las claves: genera una nueva en cada corrida, y solo la manda a AWS cuando crea el recurso o cuando sube su versión. Si en una corrida se escribe solo uno de los dos lados, el recurso y el secreto quedan con claves distintas. Pasa en tres casos:
+
+- **Se reemplaza la base o el replication group.** El plan lo marca con `must be replaced`, por ejemplo al cambiar el motor, el subnet group o el cifrado. El recurso nuevo arranca con la clave de esa corrida, y el secreto se queda con la anterior.
+- **Un `apply` falla en el medio.** Por ejemplo, crea el secreto y falla al crear la base. El `apply` siguiente crea la base con otra clave.
+- **Se vuelve a crear el secreto** (por ejemplo, si cambia su nombre) y la base o Redis siguen.
+
+Se nota porque los servicios no se conectan: `password authentication failed` en los logs de catalog, carts, orders o admin, o `WRONGPASS` en los de checkout. La alarma de 5xx también se dispara.
+
+Se arregla igual que una rotación: subir la versión de esa clave y aplicar. Esa corrida escribe la misma clave nueva en los dos lados y redespliega los servicios que la usan:
+
+```bash
+# en envs/<ambiente>.tfvars: db_password_version = 2 (o redis_password_version)
+terraform apply -var-file=envs/<ambiente>.tfvars -var="image_tag=<SHA desplegado>"
+```
+
+Para no llegar a eso, si el plan va a reemplazar la base, el replication group o un secreto, conviene subir la versión de esa clave en el mismo `apply`. Si se destruye y se vuelve a crear todo el ambiente, no pasa: los dos lados se crean en la misma corrida, con la misma clave.
 
 ### 5. Apagar un ambiente
 
 Dev y Test se destruyen directo:
 
 ```bash
-terraform destroy -var-file=envs/test.tfvars -var="image_tag=<cualquier SHA>"
+terraform destroy -var-file=envs/test.tfvars -var="image_tag=$(terraform output -raw image_tag)"
 ```
 
-Prod tiene protección contra borrado. Primero se apaga la protección y después se destruye:
+Prod tiene protección contra borrado. Primero se apaga la protección y después se destruye. El apply va con el SHA desplegado, así no redespliega nada:
 
 ```bash
-terraform apply   -var-file=envs/prod.tfvars -var="image_tag=<SHA>" -var="deletion_protection=false"
-terraform destroy -var-file=envs/prod.tfvars -var="image_tag=<SHA>" -var="deletion_protection=false"
+terraform apply   -var-file=envs/prod.tfvars -var="image_tag=$(terraform output -raw image_tag)" -var="deletion_protection=false"
+terraform destroy -var-file=envs/prod.tfvars -var="image_tag=$(terraform output -raw image_tag)" -var="deletion_protection=false"
 ```
+
+Un `destroy` de Prod sin apagar antes la protección falla en la base y en el ALB, pero borra lo demás, incluidos los tres secretos, sin recuperación. La base queda con una clave que el secreto nuevo no va a tener: al volver a aplicar, hay que subir `db_password_version` (y `redis_password_version`, si el replication group sigue).
 
 Queda un snapshot final de la base (`tero-prod-final-<sufijo>`), con un nombre distinto cada vez. Los secretos se borran en el momento (`secret_recovery_window_days = 0`), así que Prod se puede volver a crear enseguida. Los snapshots viejos se borran a mano cuando ya no sirven.
 
@@ -164,7 +279,7 @@ terraform test -var-file=envs/dev.tfvars    # y lo mismo con test y prod
 - el ALB interno con sus cuatro listeners, o Service Connect;
 - las reglas de Prod;
 - los dos caminos de IAM, y que en el lab las tareas van sin rol;
-- que subir la versión de una clave escribe un secreto nuevo;
+- que la versión de cada clave llega a su secreto;
 - que no se acepten un `image_tag` que no sea un SHA, un admin abierto a internet ni un mapa de servicios incompleto;
 - las alarmas: una de 5xx y una de memoria por servicio, con sus umbrales, y que sin datos no se disparen;
 - que cada mail de `alarm_emails` se suscriba al tópico, y que no se acepten mails inválidos ni umbrales fuera de rango.
@@ -221,6 +336,10 @@ Ningún secreto queda en el repositorio, en el plan ni en el estado:
 - **ECS los lee** de Secrets Manager al arrancar cada tarea (`secrets` en la task definition). No van como variables de entorno en texto plano.
 - **La contraseña de la base no la maneja RDS**, porque RDS la rotaría cada 7 días sin que las tareas se enteren. Se rota a mano (ver "Rotar una clave").
 
+## Imágenes
+
+Los seis paquetes de GHCR son públicos, así que ECS los baja sin credenciales. Si alguien los hace privados, el despliegue falla con `CannotPullContainerError`: haría falta `repositoryCredentials` con un token en Secrets Manager, o copiar las imágenes a ECR.
+
 ## Análisis estático
 
 `infra/` pasa por el mismo Semgrep del CI, que trae reglas de Terraform. Los `nosemgrep` son de dos tipos, según el [ADR 0003](../docs/adr/0003-ci-y-quality-gates.md):
@@ -230,9 +349,8 @@ Ningún secreto queda en el repositorio, en el plan ni en el estado:
 
 ## Pendiente
 
-- **`terraform plan` y `apply` contra el lab,** una vez que entre el #45 y esté definida la cuenta. Recién ahí se cumple el criterio de "hecho" del #17.
-- **Crear `catalogdb` y `cartdb`.** RDS crea solo `orders`, y en compose lo hace `init-db.sql`. En AWS hace falta una tarea única de ECS que corra ese script contra RDS antes del primer despliegue. Va con el #23.
-- **Imágenes privadas.** Si los paquetes de GHCR quedan privados, ECS necesita `repositoryCredentials` con un token en Secrets Manager, o hay que copiar las imágenes a ECR.
+- **Automatizar la creación de `catalogdb` y `cartdb`** (hoy es la fase 2 del primer apply, a mano). Va con el #23.
+- **Flow Logs de la VPC**, a un bucket S3 (ver el ADR 0005).
 - **Health check de contenedor.** Las imágenes son distroless, sin shell ni `curl`. Hoy el circuit breaker se guía por el health check de los ALB.
 - **HTTPS y access logs de los ALB:** son riesgos aceptados, con fecha de revisión en el ADR 0005.
 - **Un job de CI** que corra `fmt`, `validate` y `terraform test` en cada PR que toque `infra/`.

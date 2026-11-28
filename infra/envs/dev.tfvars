@@ -32,6 +32,8 @@ redis_node_type          = "cache.t4g.micro"
 secret_recovery_window_days = 0
 
 # Versión de cada clave: subirla rota la clave y redespliega los servicios que la usan.
-db_password_version    = 1
-admin_secret_version   = 1
-redis_password_version = 1
+db_password_version  = 1
+admin_secret_version = 1
+# redis_password_version pasó a 2 al fijar auth_token_update_strategy, con Dev ya creado: así el
+# cambio de estrategia viaja con una clave nueva.
+redis_password_version = 2
