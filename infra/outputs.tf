@@ -1,5 +1,5 @@
 output "ui_url" {
-  description = "URL de la tienda. Contra esta URL corre la prueba de humo."
+  description = "URL de la tienda."
   value       = "http://${aws_lb.this.dns_name}"
 }
 
