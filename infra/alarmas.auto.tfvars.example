@@ -1,0 +1,5 @@
+# Copiar como alarmas.auto.tfvars (git lo ignora) y poner los mails que reciben las alarmas.
+# Terraform lo carga solo en cada plan y apply desde infra/, en cualquier ambiente: así ningún
+# apply borra las suscripciones por olvidarse la variable. Cada mail tiene que confirmar la
+# suscripción, y de nuevo cada vez que se recrea un ambiente (ver el README, "Observabilidad").
+alarm_emails = ["persona@example.com"]
