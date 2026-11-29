@@ -273,6 +273,8 @@ terraform validate
 terraform test -var-file=envs/dev.tfvars    # y lo mismo con test y prod
 ```
 
+El CI corre lo mismo en cada PR y en cada push a `main` (job `Terraform (fmt, validate y pruebas)`, ver el [ADR 0003](../docs/adr/0003-ci-y-quality-gates.md#terraform)), con Terraform 1.16.6.
+
 `terraform test` arma el plan completo de cada ambiente con providers simulados, sin credenciales ni costo. Además comprueba:
 
 - los seis servicios y sus grupos de logs;
@@ -355,4 +357,3 @@ Los seis paquetes de GHCR son públicos, así que ECS los baja sin credenciales.
 - **Flow Logs de la VPC**, a un bucket S3 (ver el ADR 0005).
 - **Health check de contenedor.** Las imágenes son distroless, sin shell ni `curl`. Hoy el circuit breaker se guía por el health check de los ALB.
 - **HTTPS y access logs de los ALB:** son riesgos aceptados, con fecha de revisión en el ADR 0005.
-- **Un job de CI** que corra `fmt`, `validate` y `terraform test` en cada PR que toque `infra/`.

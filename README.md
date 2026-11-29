@@ -156,8 +156,9 @@ Cada PR y cada push a `main` corren el workflow [`.github/workflows/ci.yml`](.gi
 | Imágenes | Trivy sobre cada una de las seis imágenes, antes de publicarlas | lo mismo, para paquetes del sistema y de cada lenguaje |
 | Prueba de humo | `scripts/smoke-test.sh` con el stack levantado con esas mismas imágenes | falla alguna prueba |
 | Pruebas de integración | Newman con la colección de `tests/newman`, contra el mismo stack | falla una aserción del flujo de compra, o no corre ninguna |
+| Terraform | `terraform fmt`, `validate` y `terraform test` sobre `infra/`, con providers simulados | un archivo sin formato, un error de configuración o una prueba de los tres ambientes que falla |
 
-Los jobs del CI son checks obligatorios en la protección de `main` (issue #16): un PR con alguno en rojo no se puede mergear. Cuáles son, y por qué no se exige que la rama esté al día con `main`, está en el [ADR 0002](docs/adr/0002-estrategia-de-ramas.md).
+Cuatro jobs del CI son checks obligatorios en la protección de `main` (issue #16): un PR con alguno en rojo no se puede mergear. El de Terraform todavía no lo es. Cuáles son, y por qué no se exige que la rama esté al día con `main`, está en el [ADR 0002](docs/adr/0002-estrategia-de-ramas.md).
 
 Solo en un push a `main`, y si pasó todo lo anterior, las seis imágenes se publican en GHCR como `ghcr.io/ignaciocomp/tero-<servicio>:<SHA del commit>`. Así se sabe exactamente qué código corre cada imagen. El resultado de cada gate aparece en el resumen de la corrida, en la pestaña Actions. Los hallazgos, lo que se corrigió y las excepciones están en el [informe de seguridad](docs/informes/seguridad.md) y en el [informe de análisis estático](docs/informes/analisis-estatico.md).
 
