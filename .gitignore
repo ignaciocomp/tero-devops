@@ -41,3 +41,7 @@ infra/alarmas.auto.tfvars
 .DS_Store
 Thumbs.db
 .idea/
+
+# Archivos de trabajo del CD (scripts/cd): planes, el tfvars de la fase 1 y los reportes de Newman
+infra/.cd/
+.cd-newman/

@@ -1,0 +1,235 @@
+# CD de Tero: promueve la misma imagen (por SHA) de Dev a Test y a Prod, con Newman como gate
+# después de cada despliegue y rollback al SHA anterior si el gate falla.
+# Decisiones: docs/adr/0007-cd.md. Los pasos de cada ambiente están en scripts/cd/.
+#
+# Se dispara a mano (Actions > CD > Run workflow), coordinado con quien cargó las credenciales de
+# la sesión del Learner Lab en los secrets del repo: duran 4 horas.
+#
+# Orden: verificar (el SHA es de main, el CI pasó y las imágenes están en GHCR) -> dev -> test
+# -> prod. Test y Prod se crean en cada corrida y se destruyen al final; Dev se pausa.
+name: CD
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "SHA completo de un commit de main, con el CI en verde y las imágenes en GHCR"
+        required: true
+        type: string
+      hasta:
+        description: "Hasta qué ambiente llegar"
+        type: choice
+        options: [prod, test, dev]
+        default: prod
+      probar_rollback:
+        description: "Solo Dev: el gate falla a propósito para probar el rollback (necesita otro SHA desplegado)"
+        type: boolean
+        default: false
+      pausar_dev:
+        description: "Pausar Dev al terminar (servicios en 0 y la base parada)"
+        type: boolean
+        default: true
+      mantener_test:
+        description: "No destruir Test al terminar"
+        type: boolean
+        default: false
+      mantener_prod:
+        description: "No destruir Prod al terminar (por ejemplo, para la defensa)"
+        type: boolean
+        default: false
+
+# Una sola corrida a la vez, y nunca se cancela: cortar un apply a mitad deja el lock tomado y el
+# estado a medio subir (README de infra/, "Si la sesión vence en medio de un apply").
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Las mismas versiones que .github/workflows/ci.yml: si cambian ahí, cambian acá.
+  TERRAFORM_IMAGE: hashicorp/terraform:1.16.6@sha256:bfffc1ded5fbf0a17beaaf22eb4793980abdb19d0761ff6a3a0efb2ab4d9b316
+  NEWMAN_IMAGE: node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
+  NEWMAN_VERSION: "6.2.3"
+  NEWMAN_DEPS_BEFORE: "2026-11-27T00:00:00Z"
+  # El CLI de AWS, como contenedor fijado, igual que el resto de las herramientas.
+  AWS_CLI_IMAGE: amazon/aws-cli:2.42.5@sha256:4e569d37c0b93893f660946f9b00a442b1172b1c4ba86338a3a1af3937ed62b5
+  AWS_REGION: us-east-1
+  SERVICIOS: ui catalog carts checkout orders admin
+  CD_SHA: ${{ inputs.sha }}
+
+jobs:
+  verificar:
+    name: Verificar el SHA
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Solo desde main: así el workflow y los scripts que corren son los de main, revisados.
+    if: ${{ github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: El SHA es de main, el CI pasó y las imágenes están publicadas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$CD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::El SHA tiene que ser completo, de 40 caracteres en minúscula: '$CD_SHA'"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$CD_SHA" origin/main; then
+            echo "::error::$CD_SHA no es un commit de main."
+            exit 1
+          fi
+          # Un commit de main cuyas imágenes no pasaron los gates no se promueve: el push a main
+          # tiene que tener una corrida del CI terminada en success, con publicar en success.
+          corrida="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$CD_SHA&event=push&branch=main&status=success" \
+            --jq '.workflow_runs[0].id // empty')"
+          if [ -z "$corrida" ]; then
+            echo "::error::$CD_SHA no tiene una corrida del CI en verde en main: no pasó los gates o no terminó."
+            exit 1
+          fi
+          publicar="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$corrida/jobs" \
+            --jq '[.jobs[] | select(.name == "Publicar en GHCR") | .conclusion] | first // "ninguno"')"
+          if [ "$publicar" != success ]; then
+            echo "::error::En la corrida $corrida del CI, Publicar en GHCR terminó en '$publicar'."
+            exit 1
+          fi
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          for s in $SERVICIOS; do
+            if ! docker manifest inspect "ghcr.io/$owner/tero-$s:$CD_SHA" > /dev/null; then
+              echo "::error::No está ghcr.io/$owner/tero-$s:$CD_SHA"
+              exit 1
+            fi
+          done
+          {
+            echo "## Verificación"
+            echo "- \`$CD_SHA\` es de main."
+            echo "- [Corrida $corrida del CI]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$corrida): en verde, con las imágenes publicadas."
+            echo "- Las seis imágenes están en GHCR con ese tag."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  dev:
+    name: Dev
+    needs: verificar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Desplegar y probar con Newman
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+          PROBAR_ROLLBACK: ${{ inputs.probar_rollback }}
+        run: |
+          if [ "$PROBAR_ROLLBACK" = true ]; then
+            bash scripts/cd/desplegar.sh dev "$CD_SHA" --probar-rollback
+          else
+            bash scripts/cd/desplegar.sh dev "$CD_SHA"
+          fi
+
+      - name: Subir el reporte de Newman
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: newman-dev
+          path: .cd-newman/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Pausar Dev
+        if: ${{ always() && inputs.pausar_dev }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+        run: bash scripts/cd/pausar.sh
+
+  test:
+    name: Test
+    needs: dev
+    if: ${{ inputs.hasta != 'dev' && !inputs.probar_rollback }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Crear o desplegar, y probar con Newman
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+        run: bash scripts/cd/desplegar.sh test "$CD_SHA"
+
+      - name: Subir el reporte de Newman
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: newman-test
+          path: .cd-newman/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      # También si el despliegue falló a mitad: un Test a medio crear también gasta crédito.
+      - name: Destruir Test
+        if: ${{ always() && !inputs.mantener_test }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+        run: bash scripts/cd/destruir.sh test
+
+  prod:
+    name: Prod
+    needs: test
+    if: ${{ inputs.hasta == 'prod' && !inputs.probar_rollback }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    # El environment prod pide la aprobación de la otra persona antes de empezar.
+    environment: prod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Crear o desplegar, y probar con Newman
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+        run: bash scripts/cd/desplegar.sh prod "$CD_SHA"
+
+      - name: Subir el reporte de Newman
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: newman-prod
+          path: .cd-newman/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Destruir Prod
+        if: ${{ always() && !inputs.mantener_prod }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+        run: bash scripts/cd/destruir.sh prod
