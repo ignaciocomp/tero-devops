@@ -3,6 +3,7 @@
 - **Estado:** aceptada
 - **Fecha:** 2026-11-22
 - **Relacionada con:** los requisitos de seguridad y de CI de la entrega (SCA con gate, escaneo de imágenes antes de publicarlas, SAST, detección de secretos, análisis estático con umbrales y publicación en un registry, todo como código) y con la observación 5 de la auditoría: "no se puede repetir un despliegue de la misma manera".
+- **Actualización (2026-11-28):** se sumó el gate de pruebas de integración con Newman (issue #19, observación 4 de la auditoría). Ver [Pruebas de integración (Newman)](#pruebas-de-integración-newman).
 
 ## Contexto
 
@@ -27,7 +28,7 @@ resumen: corre siempre al final, con el resultado de los cinco
 ```
 
 1. **secretos, sast y dependencias** corren en paralelo sobre el código.
-2. **imagenes** corre solo si pasan los tres: construye las seis imágenes una vez, las exporta a tar, escanea cada tar y levanta el stack con esas mismas imágenes para la prueba de humo.
+2. **imagenes** corre solo si pasan los tres: construye las seis imágenes una vez, las exporta a tar, escanea cada tar y levanta el stack con esas mismas imágenes para la prueba de humo y las pruebas de integración (Newman).
 3. **publicar** corre solo en `push` a `main` y solo si pasaron todos los anteriores. Sube a GHCR los mismos tar que se escanearon y probaron.
 4. **resumen** escribe en el resumen de la corrida el SHA, el resultado de cada gate y las imágenes publicadas.
 
@@ -41,6 +42,7 @@ resumen: corre siempre al final, con el resultado de los cinco
 | Dependencias (SCA) | Trivy 0.76.2 `fs` | `package-lock.json`, `yarn.lock`, `go.mod` y `requirements.txt` | Hay una vulnerabilidad CRITICAL o HIGH **con parche disponible** | `.trivyignore`, solo si tiene parche y no se puede aplicar todavía; con justificación y vencimiento |
 | Imágenes | Trivy 0.76.2 `image` | El tar de cada una de las seis imágenes: paquetes de Debian y dependencias de cada lenguaje | Igual que dependencias | `.trivyignore` |
 | Prueba de humo | `scripts/smoke-test.sh` | El stack levantado con las imágenes escaneadas | Falla alguna prueba (eran 27 al escribir este ADR) | No hay |
+| Pruebas de integración | Newman 6.2.3 | El mismo stack: una compra a través de la UI, del catálogo a la orden (`tests/newman`) | Falla alguna aserción (12 al sumarlo) o algún request, o no corre ninguna aserción | No hay |
 
 Semgrep mezcla dos escalas de severidad según la regla: la clásica (ERROR, WARNING, INFO) y la nueva (CRITICAL, HIGH, MEDIUM, LOW). El workflow las agrupa: ERROR, CRITICAL y HIGH son el gate de seguridad; WARNING y MEDIUM, el quality gate; INFO y LOW solo se informan. El resumen de cada corrida muestra los conteos y la lista de hallazgos, y el JSON completo queda como artifact (`semgrep`) durante 30 días.
 
@@ -70,7 +72,28 @@ Las tres credenciales viejas siguen en el historial público. Reescribir el hist
 - `docker build --pull` de cada servicio, una sola vez, con las etiquetas OCI `org.opencontainers.image.source` (el repositorio), `revision` (el SHA del commit), `created` y `title`.
 - Cada imagen se etiqueta `tero-<servicio>:ci` y además `tero-<servicio>:latest`, que es el nombre que docker compose le da por defecto a la imagen de un servicio con `build` en el proyecto `tero`. Así `docker compose -p tero up -d --no-build` usa esas imágenes sin un archivo de compose extra. Después de levantar el stack, el workflow compara el ID de imagen de cada contenedor con el de la imagen escaneada y falla si no coinciden.
 - Las imágenes se exportan con `docker save` y Trivy escanea **ese tar** (`--input`), sin acceso al socket de Docker.
-- El `.env` se genera en cada corrida con `openssl rand -hex 32`, y cada valor se oculta de los logs con `::add-mask::` antes de escribirlo. Si la prueba de humo falla se muestran `docker compose ps` y los logs; el stack se baja siempre con `down -v` y el `.env` se borra.
+- El `.env` se genera en cada corrida con `openssl rand -hex 32`, y cada valor se oculta de los logs con `::add-mask::` antes de escribirlo. Si falla la prueba de humo o Newman, se muestran `docker compose ps` y los logs; el stack se baja siempre con `down -v` y el `.env` se borra.
+
+### Pruebas de integración (Newman)
+
+Agregado el 2026-11-28, con el issue #19. La prueba de humo mira que cada servicio responda; faltaba probar que los datos pasen de un servicio al otro, que es lo que pide la letra con "pruebas funcionales / de integración entre microservicios". La colección `tests/newman/tero.postman_collection.json` hace una compra a través de la UI en seis requests: lista el catálogo, agrega el primer producto al carrito, lee el carrito, carga el checkout con lo que devolvió el carrito, confirma la compra y busca la orden en orders. Los seis requests recorren cinco tramos (ui → catalog → base, ui → carts → base, ui → checkout → Redis, checkout → orders → base y ui → orders → base), y cada uno usa los datos del anterior, como la tienda. El precio del catálogo se comprueba en el carrito, en el subtotal del checkout y en la orden. El detalle está en [`tests/newman/README.md`](../../tests/newman/README.md).
+
+- Corre en el job `imagenes`, después de la prueba de humo y contra el mismo stack. También corre si falló la prueba de humo, siempre que el stack haya levantado: una sola corrida muestra las dos cosas.
+- Si falla una aserción, Newman sale con 1: falla el paso, falla el job y `publicar` no corre. Si no corre ninguna aserción, el paso también falla: con una colección que quedó sin tests, Newman sale con 0.
+- El reporte JUnit se sube como artifact (`newman`, 30 días), también cuando falla; si Newman no llegó a correr, no se sube nada. El resumen de la corrida dice cuántas aserciones pasaron y el detalle de cada falla. Sale del reporte JSON, que no se sube porque trae los cuerpos de las respuestas.
+- Newman entra por la red de compose (`tero_default`) y llama a `http://ui:8080`, como se llaman los servicios entre sí. Anda igual en el runner y en cualquier Docker, así que el comando del README es el mismo que el del CI, y el contenedor ve solo el stack. `--network host` con `127.0.0.1:8080` también anduvo en local, con Docker Desktop 4.96, pero le da al contenedor toda la red del host, y en Docker Desktop depende de la versión: llegó en la 4.34.
+- Cada corrida usa un carrito nuevo: se puede repetir contra el mismo stack o contra un ambiente de AWS, con `baseUrl` = la `ui_url` del ambiente.
+- `--timeout-request 10000`: un servicio colgado falla a los 10 s, sin esperar al timeout del job. Hace falta porque el proxy de la UI no tiene timeout hacia los backends: sin el flag, el request no termina nunca. El paso tiene además `timeout-minutes: 5`.
+
+**Cómo corre Newman.** La convención es correr cada herramienta en un contenedor con versión y digest fijos, pero la imagen oficial `postman/newman` está abandonada: su última versión es la 6.1.3, de junio de 2024, sobre Node 16 (sin soporte desde septiembre de 2023) y Alpine 3.18 (sin soporte desde mayo de 2025). Trivy encuentra ahí 66 vulnerabilidades CRITICAL o HIGH con parche: 6 de Alpine, 35 del npm que trae la imagen y 25 de las dependencias de Newman. En npm, la última es la 6.2.3, de octubre de 2026. Por eso Newman corre con `npx newman@6.2.3` sobre la imagen oficial de Node 24 (LTS hasta abril de 2028), fijada por digest. Es el mismo criterio por el que el builder de Go pasó de 1.24 a 1.27: no usar versiones que ya no reciben parches.
+
+- `npm_config_before` hace que npm instale las dependencias como estaban en una fecha, así cada corrida instala el mismo árbol (148 paquetes). Sin la fecha, el árbol cambia solo, porque 156 de las 225 dependencias declaradas en el árbol usan rangos (`^`, `~`): entre el 27 y el 28 de noviembre ya había cambiado `ip-address`, de 10.7.6 a 10.7.7.
+- `npm_config_ignore_scripts=true`: ninguna dependencia ejecuta scripts al instalarse, que es por donde suelen entrar los paquetes comprometidos.
+- Para actualizar se cambian juntos `NEWMAN_IMAGE`, `NEWMAN_VERSION` y `NEWMAN_DEPS_BEFORE`, y se vuelve a probar y a escanear.
+
+Las 25 vulnerabilidades de las dependencias de Newman no se pueden arreglar desde acá. Las fijan con versión exacta los propios paquetes de Postman (`postman-runtime` fija `handlebars` 4.7.8 y `node-forge` 1.3.1; `postman-collection`, `@faker-js/faker` 5.5.3), y son las mismas en la 6.1.3 que en la 6.2.3. Se aceptan porque Newman corre solo en el CI y en las máquinas del equipo, contra nuestro propio stack: lee nuestra colección y nuestras respuestas, y el job no tiene secretos (el `.env` es efímero y el token es de solo lectura). La imagen de Node suma 6 HIGH con parche, todas del npm que trae adentro (`brace-expansion` y `undici`), y ninguna del sistema. También se aceptan: ese npm solo baja Newman del registry, con la fecha fija, y no hay una imagen de Node 24 que las arregle (`node:24-alpine` es hoy la misma 24.22.3). Se arreglan cuando salga una imagen con un npm que traiga los parches.
+
+Las dos cosas son riesgos aceptados y van con fecha, como pide "Cómo se maneja una excepción": se revisan a más tardar el 2026-12-31, y antes si sale una versión nueva de Newman o de la imagen de Node 24. Están también en el [informe de seguridad](../informes/seguridad.md#hallazgos-de-la-revisión-manual), y cómo se vuelven a medir, en la [evidencia](#evidencia).
 
 ### Publicación: solo desde main y solo después de todos los gates
 
@@ -98,6 +121,8 @@ Todo lo que el pipeline ejecuta tiene versión fija:
 | Gitleaks | `ghcr.io/gitleaks/gitleaks:v8.30.1` | digest `sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f` |
 | Semgrep | `semgrep/semgrep:1.186.0` | digest `sha256:6e1b04340e60e910fbb4ddbf3c857ab0918f064417ad5ac530014ccb3cf8c8f1` |
 | Trivy | `aquasec/trivy:0.76.2` | digest `sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb` |
+| Node, para Newman | `node:24.22.3-alpine` | digest `sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5` |
+| Newman | 6.2.3 | `npx newman@6.2.3`, con las dependencias publicadas antes del 2026-11-27 a las 0:00 UTC (`npm_config_before`) |
 | actionlint (para validar el workflow) | `rhysd/actionlint:1.7.12` | digest `sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667` |
 | Runner | `ubuntu-24.04` | Versión explícita, no `ubuntu-latest` |
 
@@ -142,18 +167,33 @@ Todo lo que el pipeline ejecuta tiene versión fija:
   - A favor: no hay que exportarla.
   - En contra: montar el socket le da a un contenedor control total del daemon. Con el tar, además, lo escaneado y lo publicado son los mismos bytes.
 
+Para Newman (2026-11-28, issue #19):
+
+- **La imagen oficial, `postman/newman:6.1.3-alpine`, fijada por digest.**
+  - A favor: es la convención del workflow tal cual, no baja nada de npm y tarda un segundo.
+  - En contra: corre sobre Node 16 y Alpine 3.18, los dos sin soporte, y suma 41 vulnerabilidades CRITICAL o HIGH con parche a las 25 de Newman. Tampoco tiene el arreglo del reporte JUnit de la 6.2.0: todos los tests salen con el mismo `classname`.
+- **`package.json` y `package-lock.json` en `tests/newman`, con `npm ci`.**
+  - A favor: el árbol queda fijo, con hashes de integridad, y Trivy `fs` lo escanea en cada corrida.
+  - En contra: Trivy `fs` marcaría las 25 de Newman y cortaría el gate de dependencias por algo que no podemos arreglar. Habría que forzar versiones con `overrides` (y la de faker no se puede: de la 5 a la 10 cambia la API que usa `postman-collection`) o cargar `.trivyignore`, que es para otra cosa.
+- **`npx newman@6.2.3` sin fecha, o directo en el runner.**
+  - A favor: más corto.
+  - En contra: las dependencias cambian solas de una corrida a otra. En el runner, además, la versión de Node depende de la imagen del runner, y el comando en Windows sería otro.
+- **`--network host`, contra `127.0.0.1:8080`.**
+  - A favor: pasa también por el puerto publicado.
+  - En contra: el contenedor ve toda la red del host, no solo el stack, y en Docker Desktop depende de la versión. El puerto publicado ya lo prueba la prueba de humo.
+
 ## Consecuencias
 
 ### A favor
 
-- Nada llega al registry sin pasar los cinco gates, y todo está definido en el repositorio.
+- Nada llega al registry sin pasar todos los gates, y todo está definido en el repositorio.
 - Lo que se publica es exactamente lo que se escaneó y se probó, con verificación de hash y de ID de imagen.
 - Cada imagen publicada dice de qué commit sale (tag y etiqueta OCI).
 - Un solo job puede escribir en el registry, y no ejecuta código del repositorio.
 
 ### En contra, o a tener en cuenta
 
-- **El CI todavía no impide el merge.** Hasta que sus checks sean obligatorios en la protección de `main` (issue #16), un PR con el CI en rojo se puede mergear igual: el CI avisa, y lo único que frena el merge es la revisión. El registry sí queda protegido, porque `publicar` corre solo si pasaron todos los gates.
+- **El CI impide el merge.** Sus checks son obligatorios en la protección de `main` (issue #16, ver el [ADR 0002](0002-estrategia-de-ramas.md)): con uno en rojo, GitHub no deja mergear el PR. El registry, además, queda protegido, porque `publicar` corre solo si pasaron todos los gates.
 - **El pipeline puede ponerse rojo sin cambios en el código.** La base de Trivy se actualiza todos los días, y los packs de Semgrep se bajan del registry en cada corrida (no tienen versión fija). Para Trivy es lo buscado: una vulnerabilidad nueva con parche tiene que hacer fallar el gate. Para Semgrep, si una regla nueva rompe el gate, se ajusta con un PR.
 - **Para que los gates pasen hubo que actualizar dependencias.** Con el código de `5f19eae`, Trivy marcaba 75 vulnerabilidades CRITICAL y HIGH con parche en los `go.mod` de catalog y orders y en el `yarn.lock` de checkout, más las de la biblioteca estándar de Go 1.24 (que ya no recibe parches) y las de starlette y zlib en la imagen de carts. Se subió el builder a Go 1.27, se actualizaron los módulos de Go, el `yarn.lock` de checkout y FastAPI en carts, y carts aplica los parches de Debian en el build. El detalle, con antes y después, está en `docs/informes/seguridad.md`.
 - **carts ejecuta `apt-get upgrade` en el build.** Trae parches de Debian que la imagen base todavía no incluye. Hace que dos builds del mismo commit en días distintos puedan diferir, pero la imagen se construye una sola vez por commit y lo que se despliega es esa imagen, por SHA.
@@ -163,6 +203,9 @@ Todo lo que el pipeline ejecuta tiene versión fija:
 - **Visibilidad del paquete en GHCR.** La primera publicación crea cada paquete como privado. Si se quieren públicos, hay que cambiarlo una vez en la configuración del paquete.
 - **Los logs de diagnóstico** (`docker compose logs`) pueden incluir valores del `.env`; están ocultos por `::add-mask::`.
 - **Tiempo.** La primera corrida en GitHub (PR #41, 2026-11-22) tardó unos 4 minutos y medio en total: secretos, SAST y dependencias en paralelo, menos de un minuto; el job de imágenes, que construye las seis sin caché, las escanea y corre la prueba de humo, 2 min 44 s. El tiempo de cada corrida se ve en la pestaña Actions.
+- **Newman baja de npm en cada corrida** (agregado con el #19): 148 paquetes, unos 15 s. Si el registry de npm no responde, el paso falla sin reporte aunque la aplicación ande, y hay que volver a correrlo.
+- **Se aceptan las 25 vulnerabilidades de las dependencias de Newman y las 6 del npm de la imagen de Node**, por lo que dice "Pruebas de integración (Newman)". Se revisan a más tardar el 2026-12-31, con cada versión nueva de Newman o de la imagen de Node, y antes si Newman pasa a leer datos que no son nuestros.
+- **Cada corrida de Newman deja un carrito y una orden.** En el CI no importa, porque el stack se baja con `-v`. Contra un ambiente de AWS se acumulan: orders no tiene cómo borrar órdenes. Las de prueba se reconocen por el mail `newman@example.com`.
 
 ## Cómo se maneja una excepción
 
@@ -212,4 +255,42 @@ Verificado al escribir este ADR, con el código de `5f19eae`:
 ```bash
 # MSYS_NO_PATHCONV=1 evita que Git Bash reescriba las rutas del -v
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color .github/workflows/ci.yml
+```
+
+**Pruebas de integración (Newman)**, medido el 2026-11-28 en local, con las seis imágenes de `95956df` bajadas de GHCR y el script del paso de `ci.yml` tal cual (solo cambia el nombre de la red de compose):
+
+| Caso | Aserciones que pasan | Código de salida |
+|---|---|---|
+| Stack completo, dos corridas seguidas | 12 de 12, las dos veces | 0 |
+| Copia de la colección que espera 200 en el POST del carrito (da 201) | 11 de 12 | 1 |
+| Copia que le manda al carrito otro precio (`unitPrice` 1), como si carts lo guardara mal | 9 de 12: fallan el carrito, el subtotal y la orden | 1 |
+| Copia sin ningún test (Newman sale con 0) | 0 de 0 | 1 |
+| checkout frenado (`docker compose stop checkout`) | 7 de 12: fallan el checkout, el submit y la búsqueda de la orden | 1 |
+| checkout levantado de nuevo | 12 de 12 | 0 |
+
+Trivy 0.76.2, con las opciones del gate de imágenes (CRITICAL y HIGH con parche):
+
+| Qué | Hallazgos |
+|---|---|
+| `postman/newman:6.1.3-alpine` (la imagen oficial) | 66 (4 CRITICAL): 6 de Alpine 3.18, 35 del npm de la imagen y 25 de las dependencias de Newman |
+| `node:24.22.3-alpine` (la que usa el CI) | 6 HIGH, del npm de la imagen; ninguna de Alpine 3.24 |
+| Las dependencias de Newman 6.2.3, con la fecha del CI (`trivy fs` sobre un `package-lock.json` armado aparte, como se explica abajo) | 25 (3 CRITICAL), las mismas que en la 6.1.3 |
+
+`actionlint` 1.7.12 no reporta errores en el workflow con los pasos nuevos.
+
+Para la revisión de los riesgos aceptados, las vulnerabilidades de Newman se vuelven a medir así, en Git Bash y desde una carpeta vacía fuera del repo (con la versión y la fecha de `ci.yml`):
+
+```bash
+# Un package-lock.json de Newman con la fecha del CI, sin instalar nada ni correr scripts
+MSYS_NO_PATHCONV=1 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$(pwd -W):/w" -w /w \
+  node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 \
+  npm install --package-lock-only --ignore-scripts --before=2026-11-27T00:00:00Z newman@6.2.3
+
+# Sus dependencias, con las opciones del gate: CRITICAL y HIGH con parche
+MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/src:ro" -w /src aquasec/trivy:0.76.2 \
+  fs --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed .
+
+# La imagen de Node, por digest: Trivy la baja del registry
+docker run --rm aquasec/trivy:0.76.2 image --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed \
+  node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
 ```

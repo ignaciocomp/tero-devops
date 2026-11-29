@@ -32,6 +32,10 @@ __pycache__/
 .terraform/
 *.tfstate
 *.tfstate.*
+# Mails que reciben las alarmas: datos personales (ver infra/alarmas.auto.tfvars.example)
+infra/alarmas.auto.tfvars
+# Planes guardados con -out: llevan los valores del plan
+*.tfplan
 
 # Sistema operativo y editores
 .DS_Store

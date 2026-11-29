@@ -1,0 +1,344 @@
+{
+  "info": {
+    "_postman_id": "a5f2e3c6-764b-4e0b-a3bf-d942c5924d1a",
+    "name": "Tero: flujo de compra",
+    "description": "Pruebas de integración entre microservicios (issue #19). Recorre la compra completa a través de la UI: catálogo, carrito, checkout y orden. Los seis requests pasan por cinco tramos del sistema, y cada uno usa los datos del anterior, como la tienda. Qué prueba cada uno y cómo correrla: tests/newman/README.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Un carrito nuevo en cada corrida, así la colección se puede repetir contra el mismo stack.",
+          "// Corre antes de cada request, pero solo genera el id si todavía no hay uno: el último",
+          "// request lo borra al terminar, y la corrida siguiente (o la iteración siguiente, con -n)",
+          "// arranca con otro.",
+          "if (!pm.variables.get('cartId')) {",
+          "  pm.collectionVariables.set('cartId', 'newman-' + Date.now() + '-' + Math.floor(Math.random() * 1e6));",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Catálogo: listar productos",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('responde 200', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test('devuelve productos con id, nombre y precio', function () {",
+              "  const productos = pm.response.json();",
+              "  pm.expect(productos, 'la lista de productos').to.be.an('array').that.is.not.empty;",
+              "  const p = productos[0];",
+              "  pm.expect(p.id, 'id del primer producto').to.be.a('string').that.is.not.empty;",
+              "  pm.expect(p.name, 'nombre del primer producto').to.be.a('string').that.is.not.empty;",
+              "  pm.expect(p.price, 'precio del primer producto').to.be.a('number');",
+              "  // El resto del flujo compra este producto: el carrito y el checkout usan datos reales del",
+              "  // catálogo. El nombre va escapado para JSON, por si trae comillas (se puede cargar desde admin).",
+              "  pm.collectionVariables.set('productId', p.id);",
+              "  pm.collectionVariables.set('productName', JSON.stringify(p.name).slice(1, -1));",
+              "  pm.collectionVariables.set('productPrice', p.price);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "description": "Tramo ui → catalog → base (catalogdb). Guarda el primer producto para los requests siguientes.",
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/catalog/products"
+      },
+      "response": []
+    },
+    {
+      "name": "2. Carrito: agregar el producto",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('responde 201', function () {",
+              "  pm.response.to.have.status(201);",
+              "});",
+              "",
+              "// carts devuelve el mismo ítem que recibió: esto prueba que lo aceptó. Que lo guardó lo",
+              "// prueba el request siguiente, que lo lee de la base.",
+              "pm.test('devuelve el ítem que se mandó', function () {",
+              "  const item = pm.response.json();",
+              "  pm.expect(item.itemId, 'itemId').to.eql(pm.variables.get('productId'));",
+              "  pm.expect(item.quantity, 'quantity').to.eql(Number(pm.variables.get('quantity')));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "description": "Tramo ui → carts → base (cartdb), escritura.",
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"itemId\": \"{{productId}}\",\n  \"quantity\": {{quantity}},\n  \"unitPrice\": {{productPrice}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/carts/{{cartId}}/items"
+      },
+      "response": []
+    },
+    {
+      "name": "3. Carrito: leer el carrito",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// El checkout se arma con lo que devuelve este request: sin los datos de una corrida",
+              "// anterior, un carrito que falla no puede pasar por bueno.",
+              "pm.collectionVariables.unset('cartItemId');",
+              "pm.collectionVariables.unset('cartItemQuantity');",
+              "pm.collectionVariables.unset('cartItemUnitPrice');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('responde 200', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test('el carrito tiene el producto con la cantidad y el precio del catálogo', function () {",
+              "  const carrito = pm.response.json();",
+              "  pm.expect(carrito.customerId, 'customerId').to.eql(pm.variables.get('cartId'));",
+              "  pm.expect(carrito.items, 'los ítems de un carrito nuevo').to.have.lengthOf(1);",
+              "  const item = carrito.items[0];",
+              "  // Como en la tienda, el checkout se arma con lo que devuelve el carrito y no con el",
+              "  // catálogo: si el carrito guardó mal el precio, falla esta prueba y también el subtotal.",
+              "  pm.collectionVariables.set('cartItemId', item.itemId);",
+              "  pm.collectionVariables.set('cartItemQuantity', item.quantity);",
+              "  pm.collectionVariables.set('cartItemUnitPrice', item.unitPrice);",
+              "  pm.expect(item.itemId, 'itemId').to.eql(pm.variables.get('productId'));",
+              "  pm.expect(item.quantity, 'quantity').to.eql(Number(pm.variables.get('quantity')));",
+              "  pm.expect(item.unitPrice, 'unitPrice').to.eql(Number(pm.variables.get('productPrice')));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "description": "Tramo ui → carts → base (cartdb), lectura de lo que escribió el request anterior. Guarda el ítem del carrito para el checkout.",
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/carts/{{cartId}}"
+      },
+      "response": []
+    },
+    {
+      "name": "4. Checkout: cargar el carrito y la dirección",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('responde 201', function () {",
+              "  pm.response.to.have.status(201);",
+              "});",
+              "",
+              "pm.test('el subtotal es precio × cantidad', function () {",
+              "  const checkout = pm.response.json();",
+              "  const esperado = Number(pm.variables.get('productPrice')) * Number(pm.variables.get('quantity'));",
+              "  pm.expect(checkout.subtotal, 'subtotal').to.eql(esperado);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "description": "Tramo ui → checkout → Redis. Como en la tienda, el ítem sale del carrito (request 3) y el nombre, del catálogo. checkout responde recién cuando Redis guardó el checkout: un 201 quiere decir que Redis aceptó la escritura (con su contraseña). El submit lo vuelve a leer.",
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"items\": [\n    {\n      \"id\": \"{{cartItemId}}\",\n      \"name\": \"{{productName}}\",\n      \"quantity\": {{cartItemQuantity}},\n      \"price\": {{cartItemUnitPrice}}\n    }\n  ],\n  \"shippingAddress\": {\n    \"firstName\": \"Newman\",\n    \"lastName\": \"Prueba\",\n    \"address1\": \"Calle 1234\",\n    \"city\": \"Montevideo\",\n    \"state\": \"MVD\",\n    \"zip\": \"11000\",\n    \"email\": \"newman@example.com\"\n  },\n  \"deliveryOptionToken\": \"priority-mail\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/checkout/{{cartId}}/update"
+      },
+      "response": []
+    },
+    {
+      "name": "5. Checkout: confirmar la compra",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// El último request busca la orden por este id: sin el de una corrida anterior, un submit",
+              "// que falla no puede pasar por bueno.",
+              "pm.collectionVariables.unset('orderId');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('responde 201', function () {",
+              "  pm.response.to.have.status(201);",
+              "});",
+              "",
+              "pm.test('devuelve el id de la orden que creó orders', function () {",
+              "  const compra = pm.response.json();",
+              "  pm.expect(compra.orderId, 'orderId').to.be.a('string')",
+              "    .that.matches(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);",
+              "  pm.collectionVariables.set('orderId', compra.orderId);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "description": "Tramo checkout → orders → base (orders). checkout lee el checkout de Redis, le pide la orden a orders y devuelve el id que generó orders.",
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrl}}/api/checkout/{{cartId}}/submit"
+      },
+      "response": []
+    },
+    {
+      "name": "6. Órdenes: la orden quedó guardada",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('responde 200', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test('la orden del submit está en la lista, con el ítem y el mail del checkout', function () {",
+              "  const orderId = pm.variables.get('orderId');",
+              "  pm.expect(orderId, 'el id que devolvió el submit').to.be.a('string').that.is.not.empty;",
+              "  // orders devuelve todas las órdenes, de la más nueva a la más vieja y sin paginar. Se busca",
+              "  // por id y no por posición, porque otro cliente pudo comprar en el medio. Con la base caída,",
+              "  // orders responde 200 con null: por eso no alcanza con el código.",
+              "  const ordenes = pm.response.json();",
+              "  pm.expect(ordenes, 'la lista de órdenes').to.be.an('array');",
+              "  const orden = ordenes.find(function (o) { return o.id === orderId; });",
+              "  pm.expect(orden, 'la orden ' + orderId).to.be.an('object');",
+              "  pm.expect(orden.email, 'email').to.eql('newman@example.com');",
+              "  pm.expect(orden.items, 'los ítems de la orden').to.have.lengthOf(1);",
+              "  pm.expect(orden.items[0].productId, 'productId').to.eql(pm.variables.get('productId'));",
+              "  pm.expect(orden.items[0].quantity, 'quantity').to.eql(Number(pm.variables.get('quantity')));",
+              "  // Contra el catálogo y no contra el carrito: el precio del catálogo tiene que llegar a la orden.",
+              "  pm.expect(orden.items[0].price, 'price').to.eql(Number(pm.variables.get('productPrice')));",
+              "});",
+              "",
+              "// Fin del flujo: la corrida siguiente arranca con un carrito nuevo.",
+              "pm.collectionVariables.unset('cartId');"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "description": "Tramo ui → orders → base (orders), lectura: la orden que creó el submit tiene que estar guardada.",
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/orders"
+      },
+      "response": []
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8080",
+      "type": "string",
+      "description": "Dónde atiende la UI. En el CI va http://ui:8080 (--env-var); contra AWS, la ui_url del ambiente."
+    },
+    {
+      "key": "quantity",
+      "value": "2",
+      "type": "string",
+      "description": "Cuántas unidades del producto se compran."
+    },
+    {
+      "key": "cartId",
+      "value": "",
+      "type": "string",
+      "description": "Lo genera el pre-request de la colección, uno por corrida."
+    },
+    {
+      "key": "productId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "productName",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "productPrice",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cartItemId",
+      "value": "",
+      "type": "string",
+      "description": "Los tres cartItem* los guarda el request 3 con lo que devolvió el carrito: el checkout se arma con eso, como en la tienda."
+    },
+    {
+      "key": "cartItemQuantity",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cartItemUnitPrice",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "orderId",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
