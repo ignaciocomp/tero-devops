@@ -162,6 +162,15 @@ Cuatro jobs del CI son checks obligatorios en la protección de `main` (issue #1
 
 Solo en un push a `main`, y si pasó todo lo anterior, las seis imágenes se publican en GHCR como `ghcr.io/ignaciocomp/tero-<servicio>:<SHA del commit>`. Así se sabe exactamente qué código corre cada imagen. El resultado de cada gate aparece en el resumen de la corrida, en la pestaña Actions. Los hallazgos, lo que se corrigió y las excepciones están en el [informe de seguridad](docs/informes/seguridad.md) y en el [informe de análisis estático](docs/informes/analisis-estatico.md).
 
+## Entrega continua (CD)
+
+El workflow [`.github/workflows/cd.yml`](.github/workflows/cd.yml) despliega un SHA de `main` en Dev, Test y Prod, en ese orden. Se dispara a mano (Actions > CD > Run workflow), con las credenciales de una sesión del Learner Lab cargadas en los secrets. Las decisiones están en el [ADR 0007](docs/adr/0007-cd.md).
+
+- **Antes de desplegar**, verifica que el SHA sea de `main`, que su CI haya pasado y que las seis imágenes estén en GHCR: una imagen que no pasó los gates no se promueve.
+- **En cada ambiente**, despliega y corre la colección de Newman contra la tienda. Si falla, vuelve al SHA anterior y no pasa al ambiente siguiente.
+- **Test y Prod se crean en cada corrida**, con el primer apply en tres fases, y **se destruyen al final** para cuidar el crédito. Dev se pausa.
+- **Prod pide aprobación** antes de empezar.
+
 ## Infraestructura
 
 Los tres ambientes (Dev, Test y Prod) se definen con Terraform en [`infra/`](infra/README.md): ECS Fargate detrás de un ALB, RDS PostgreSQL, ElastiCache Redis y los secretos en Secrets Manager. Cada ambiente tiene su `.tfvars` y su estado en S3. Corren en el AWS Academy Learner Lab: la decisión y sus consecuencias están en el [ADR 0005](docs/adr/0005-learner-lab-e-infraestructura.md).
@@ -316,7 +325,8 @@ Las contraseñas y el secreto JWT no tienen valor por defecto: se definen en `.e
 tero-devops/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml      # CI: gates de seguridad y calidad, imágenes y publicación
+│       ├── ci.yml      # CI: gates de seguridad y calidad, imágenes y publicación
+│       └── cd.yml      # CD: de Dev a Prod, con Newman como gate y rollback
 ├── .env.example        # Plantilla de variables (el .env real no se versiona)
 ├── .gitleaks.toml      # Reglas de secretos (y .gitleaksignore con las excepciones)
 ├── .trivyignore        # Excepciones de Trivy: CVE con parche que todavía no se puede aplicar
@@ -332,6 +342,7 @@ tero-devops/
 │   ├── modules/        # network, ecs-service y data
 │   └── tests/          # terraform test, con providers simulados
 ├── scripts/
+│   ├── cd/             # Pasos del CD: desplegar, destruir Test y Prod, pausar Dev
 │   └── smoke-test.sh   # Prueba de humo del stack
 ├── tests/
 │   └── newman/         # Pruebas de integración: la colección de Postman que corre Newman

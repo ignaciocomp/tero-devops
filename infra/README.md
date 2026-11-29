@@ -199,7 +199,7 @@ El `wait` termina bien aunque falle `psql`: lo que importa es que el `exitCode` 
 
 **Fase 3: el apply normal**, sin `fase1.tfvars`. Tiene que dar dos cambios: catalog y carts pasan a sus tareas. Con `force_new_deployment`, ECS arma un despliegue nuevo y reemplaza las tareas recién creadas, sin otro efecto.
 
-Automatizarlo es el #23.
+El CD hace estas tres fases solo cuando el ambiente no existe (`scripts/cd/desplegar.sh`, ver el [ADR 0007](../docs/adr/0007-cd.md)). Los pasos de arriba quedan para hacerlo a mano.
 
 ### 3. Volver a una versión anterior
 
@@ -353,7 +353,7 @@ Los seis paquetes de GHCR son públicos, así que ECS los baja sin credenciales.
 
 ## Pendiente
 
-- **Automatizar la creación de `catalogdb` y `cartdb`** (hoy es la fase 2 del primer apply, a mano). Va con el #23.
+- **Crear `catalogdb` y `cartdb` desde Terraform.** Hoy las crea el CD con una tarea única de `psql` (fase 2 del primer apply). Va con el #23.
 - **Flow Logs de la VPC**, a un bucket S3 (ver el ADR 0005).
 - **Health check de contenedor.** Las imágenes son distroless, sin shell ni `curl`. Hoy el circuit breaker se guía por el health check de los ALB.
 - **HTTPS y access logs de los ALB:** son riesgos aceptados, con fecha de revisión en el ADR 0005.
