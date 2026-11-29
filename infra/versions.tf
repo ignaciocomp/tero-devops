@@ -7,6 +7,11 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
+    # archive arma el zip de la Lambda de alertas en el plan, sin llamar a ninguna API.
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.8"
+    }
     random = {
       source  = "hashicorp/random"
       version = "~> 3.7"
