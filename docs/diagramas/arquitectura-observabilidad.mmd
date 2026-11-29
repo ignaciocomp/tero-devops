@@ -1,0 +1,36 @@
+%% Arquitectura de un ambiente de Tero en AWS: observabilidad y avisos. Fuente editable: se
+%% exporta con mermaid-cli (ver docs/diagramas/README.md). Coincide con infra/observability.tf y
+%% infra/alertas.tf (ADR 0006).
+flowchart TB
+  alb["ALB público"]
+  ecs["ECS Fargate<br/>seis servicios"]
+  logs["CloudWatch Logs<br/>JSON, por servicio"]
+  dash["Dashboard: ALB, servicios,<br/>base, Redis y Lambda"]
+
+  subgraph app["Alarmas de la app"]
+    a5xx["5xx del ALB"]
+    amem["Memoria<br/>por servicio"]
+  end
+
+  snsA["SNS alarmas"]
+  lambda["Lambda alertas<br/>aviso con contexto"]
+
+  subgraph resp["Alarmas de respaldo"]
+    aerr["alertas-errores<br/>la Lambda falló"]
+    asin["alarmas-sin-entregar<br/>no le llegó"]
+  end
+
+  snsB["SNS avisos"]
+  mails(["Mails del equipo<br/>los de la variable,<br/>con la suscripción confirmada"])
+
+  alb -.->|AWS/ApplicationELB| a5xx
+  ecs -.->|AWS/ECS| amem
+  ecs -.->|logs| logs
+  alb & ecs -.-> dash
+  a5xx & amem --> snsA --> lambda
+  lambda -.->|"lee ECS<br/>y los logs"| logs
+  lambda -->|aviso, o el evento<br/>crudo si falla| snsB
+  lambda -.->|AWS/Lambda| aerr
+  snsA -.->|AWS/SNS| asin
+  aerr & asin -->|sin la Lambda| snsB
+  snsB --> mails

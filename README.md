@@ -147,7 +147,7 @@ docker compose logs --no-log-prefix | grep '"level":"error"'
 
 ## Integración continua
 
-Cada PR y cada push a `main` corren el workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Las decisiones y los umbrales están en el [ADR 0003](docs/adr/0003-ci-y-quality-gates.md).
+Cada PR y cada push a `main` corren el workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Las decisiones y los umbrales están en el [ADR 0003](docs/adr/0003-ci-y-quality-gates.md), y el diagrama del pipeline, en [docs/diagramas](docs/diagramas/README.md#pipeline-de-cicd).
 
 | Gate | Herramienta | Frena el pipeline si |
 |---|---|---|
@@ -166,7 +166,7 @@ Solo en un push a `main`, y si pasaron los gates de seguridad y de imágenes, la
 
 ## Infraestructura
 
-Los tres ambientes (Dev, Test y Prod) se definen con Terraform en [`infra/`](infra/README.md): ECS Fargate detrás de un ALB, RDS PostgreSQL, ElastiCache Redis y los secretos en Secrets Manager. Cada ambiente tiene su `.tfvars` y su estado en S3. Corren en el AWS Academy Learner Lab: la decisión y sus consecuencias están en el [ADR 0005](docs/adr/0005-learner-lab-e-infraestructura.md).
+Los tres ambientes (Dev, Test y Prod) se definen con Terraform en [`infra/`](infra/README.md): ECS Fargate detrás de un ALB, RDS PostgreSQL, ElastiCache Redis y los secretos en Secrets Manager. Cada ambiente tiene su `.tfvars` y su estado en S3. Corren en el AWS Academy Learner Lab: la decisión y sus consecuencias están en el [ADR 0005](docs/adr/0005-learner-lab-e-infraestructura.md). Los diagramas de la arquitectura están en [docs/diagramas](docs/diagramas/README.md#arquitectura-en-aws).
 
 Cada ambiente tiene además dos alarmas, con su runbook en [`docs/runbooks/`](docs/runbooks/), un dashboard de CloudWatch y un componente serverless: la **Lambda de alertas** ([`serverless/alertas`](serverless/alertas/README.md)). Su propósito es de observabilidad. Recibe por SNS cada cambio de estado de una alarma y manda por mail un aviso con lo que el mail de CloudWatch no trae: qué SHA corre y desde cuándo, cómo está cada servicio en ECS, qué tareas se detuvieron y los últimos errores de sus logs, con los links al runbook, al dashboard y a Logs Insights. Si la Lambda falla, el aviso llega crudo y dos alarmas de respaldo avisan sin pasar por ella. La decisión está en el [ADR 0006](docs/adr/0006-lambda-de-alertas.md).
 
