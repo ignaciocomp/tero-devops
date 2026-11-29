@@ -4,6 +4,7 @@
 - **Fecha:** 2026-11-28
 - **Relacionada con:** el issue #15 (decidir la nube), el #17 (base de Terraform, PR #44), el [ADR 0003](0003-ci-y-quality-gates.md) (excepciones de Semgrep) y el [ADR 0004](0004-tls-y-credenciales-hacia-los-datos.md) (TLS y credenciales hacia los datos).
 - **Actualización (2026-11-28, con el #29):** la fila de Lambda decía "Permitidas" con solo 8 acciones simuladas, y el provider usa más. Ahora dice cuáles se simularon, y lo que falta está en el [ADR 0006](0006-lambda-de-alertas.md#lo-que-se-simuló-en-el-learner-lab-y-lo-que-falta). Además, los avisos ya no dicen solo qué alarma cambió de estado: el tópico de avisos lleva extractos de los logs (ver "Riesgos aceptados").
+- **Actualización (2026-11-29):** el crédito total es de USD 40, y con él ni Dev solo llega prendido a la defensa. Dev pasa a pausarse (los seis servicios en 0 y la base parada, unos USD 2 por día) y se prende para las sesiones de trabajo. Test y Prod se crean y se destruyen en cada corrida del CD ([ADR 0007](0007-cd.md)). Cambian la fila del crédito, "Costo" y "Consecuencias".
 
 ## Contexto
 
@@ -42,7 +43,7 @@ El simulador evalúa las políticas de IAM. Una cuota o un límite del lab puede
 | No se pueden crear roles | `LabRole` es el rol de **ejecución**: con él ECS baja las imágenes, escribe los logs y lee los secretos. Esas credenciales no llegan a los contenedores | `lab_role_name = "LabRole"` |
 | `LabRole` tiene permisos casi de consola | Las tareas van **sin rol de tarea**. Ningún servicio llama a las APIs de AWS, y un RCE en ui o en admin no hereda nada | (automático con `lab_role_name`) |
 | Cloud Map está denegado, así que Service Connect no se puede usar | Los servicios se llaman a través de un **ALB interno**, con un listener por cada servicio que llama otro. Las URL van en las mismas variables de entorno, así que la aplicación no cambia | `service_connect = false` |
-| El crédito es limitado | Solo Dev queda prendido. Test y Prod se levantan para las corridas del CD y la defensa, y se destruyen después. Container Insights queda apagado | `container_insights = "disabled"` |
+| El crédito es limitado (USD 40) | Dev se pausa y se prende para las sesiones. Test y Prod se crean para las corridas del CD y la defensa, y se destruyen después. Container Insights queda apagado | `container_insights = "disabled"` |
 | Prod se destruye y se vuelve a crear | La protección contra borrado de la base y del ALB sale de una sola variable, el snapshot final lleva un nombre único y los secretos se borran en el momento | `deletion_protection`, `secret_recovery_window_days = 0` |
 
 En una cuenta propia alcanza con `lab_role_name = null` (Terraform crea roles con permisos mínimos) y `service_connect = true`.
@@ -57,7 +58,7 @@ La estimación usa precios de lista de `us-east-1`:
 | Test | unos USD 4,8 |
 | Prod (NAT, Multi-AZ, dos tareas por servicio) | unos USD 8,1 |
 
-Incluye los dos ALB y deja afuera Container Insights, que queda apagado. Con los tres prendidos todo el día son unos USD 17,7 por día, y el crédito no llega a la defensa. Por eso, solo Dev queda prendido.
+Incluye los dos ALB y deja afuera Container Insights, que queda apagado. Con los tres prendidos todo el día son unos USD 17,7 por día. Con un crédito de USD 40, ni Dev solo llega a la defensa: por eso Dev se pausa (unos USD 2 por día, porque los ALB, Redis y el NAT no se pueden parar), y Test y Prod existen solo durante una corrida del CD (ADR 0007).
 
 Además, la cuota de Fargate por defecto es de 6 vCPU por cuenta:
 
@@ -111,5 +112,5 @@ Los `nosemgrep` de `aws-cloudwatch-log-group-unencrypted` y `aws-secretsmanager-
 - Todo vive en el lab de Nacho. Franco no puede hacer `plan` ni `apply` sin las credenciales de una sesión de ese lab.
 - Las claves se generan en cada corrida y solo se escriben al crear el recurso o al subir su versión. Si una corrida escribe solo un lado (la base o Redis se reemplazan, o un `apply` falla en el medio), el recurso y su secreto quedan con claves distintas. Se arregla subiendo la versión de esa clave (README de `infra/`, "Rotar una clave").
 - Si se hace un Reset del lab o se termina el crédito, se pierde todo lo de la cuenta: los ambientes, los snapshots de Prod y el bucket del estado. El Terraform permite volver a crearlos desde cero, con claves nuevas, pero los datos de la base se pierden.
-- El primer apply de un ambiente nuevo va en tres pasos, porque RDS crea solo la base `orders` (README de `infra/`, "Primer apply de un ambiente"). Así se levantó Dev el 28/11, y contra `ui_url` pasaron los 12 requests del flujo de compra (catálogo, carrito, checkout y orden), con TLS hacia la base y hacia Redis. Automatizarlo queda para el #23.
+- El primer apply de un ambiente nuevo va en tres pasos, porque RDS crea solo la base `orders` (README de `infra/`, "Primer apply de un ambiente"). Así se levantó Dev el 28/11, y contra `ui_url` pasaron los 12 requests del flujo de compra (catálogo, carrito, checkout y orden), con TLS hacia la base y hacia Redis. El CD lo hace solo cuando el ambiente no existe (ADR 0007).
 - El crédito que quede no alcanza para tener Test y Prod prendidos de forma permanente.

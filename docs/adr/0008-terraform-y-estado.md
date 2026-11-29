@@ -4,13 +4,12 @@
 - **Fecha:** 2026-11-29
 - **Relacionada con:** el issue #32 (ADRs que faltan), el #17 (base de Terraform, PR #44), el [ADR 0004](0004-tls-y-credenciales-hacia-los-datos.md) (claves hacia los datos), el [ADR 0005](0005-learner-lab-e-infraestructura.md) (Learner Lab) y la observación 5 de la auditoría: "no se puede repetir un despliegue de la misma manera".
 
-El ADR 0005 decide dónde corre la infraestructura y qué cambia por el Learner Lab. Este registra cómo está armado el código de Terraform y su estado.
-
 ## Contexto
 
-- Hay tres ambientes (Dev, Test y Prod) con la misma arquitectura y distinto tamaño: Prod tiene dos tareas por servicio, base Multi-AZ, NAT y protección contra borrado.
+- El ADR 0005 decide dónde corre la infraestructura y qué cambia por el Learner Lab. Este registra cómo está armado el código de Terraform y su estado.
+- Hay tres ambientes (Dev, Test y Prod) con la misma arquitectura y distinto tamaño: Prod tiene dos tareas por servicio (admin, una), base Multi-AZ, NAT y protección contra borrado.
 - Test y Prod se crean y se destruyen seguido, para cuidar el crédito del lab, y Dev se pausa. El código tiene que poder levantar un ambiente de cero igual cada vez.
-- Somos dos personas aplicando desde máquinas distintas (Windows, con Git Bash y PowerShell) y, con el CD, desde GitHub Actions.
+- Aplica quien tenga una sesión del lab de Nacho, donde están el estado y los ambientes (ADR 0005): hoy, desde su máquina (Windows, con Git Bash y PowerShell), y con el CD, desde GitHub Actions.
 - La base, Redis y el panel de admin necesitan claves. El repositorio es público.
 
 ## Decisión
@@ -36,7 +35,7 @@ infra/
 
 - **Un solo módulo raíz para los tres ambientes.** Lo que cambia entre ellos son variables (`envs/<ambiente>.tfvars`), así la arquitectura no puede divergir sin que se vea en un diff.
 - **Tres módulos** para lo que se repite o tiene límites claros. Los seis servicios usan el mismo `ecs-service`, con un `for_each`.
-- **`image_tag` no va en el `.tfvars`:** se pasa con `-var`, y solo acepta el SHA completo de un commit. Así el mismo código promueve la misma imagen por los tres ambientes (ADR 0007).
+- **`image_tag` no va en el `.tfvars`:** se pasa con `-var`, y solo acepta el SHA completo de un commit. Así el mismo código promueve la misma imagen por los tres ambientes ([ADR 0007](0007-cd.md)).
 
 ### Estado
 
@@ -47,30 +46,30 @@ infra/
 
 ### Pruebas sin AWS
 
-`terraform test` arma el plan completo de cada ambiente con `mock_provider`. Comprueba las reglas de Prod, los dos caminos de IAM, las validaciones de las variables y las alarmas. Corre en el CI en cada PR (job `Terraform (fmt, validate y pruebas)`, ADR 0003).
+`terraform test` arma el plan completo de cada ambiente con `mock_provider`. Comprueba las reglas de Prod, los dos caminos de IAM, las validaciones de las variables y las alarmas. Corre en el CI en cada PR (job `Terraform (fmt, validate y pruebas)`, [ADR 0003](0003-ci-y-quality-gates.md)).
 
 ## Alternativas consideradas
 
-- **Workspaces de Terraform** (`terraform workspace`), con un solo backend. El ambiente queda en un estado oculto de la terminal, no en el comando: es fácil aplicar en Prod creyendo que es Dev. Con un `-backend-config` y un `-var-file` por ambiente, el comando dice a qué ambiente apunta, y el plan muestra `tero-<ambiente>` en cada recurso.
+- **Workspaces de Terraform** (`terraform workspace`), con un solo backend. El ambiente queda guardado en `.terraform/`, no en el comando. Con nuestra forma pasa lo mismo con el backend, que también lo fija el `init` y queda en `.terraform/`, así que ninguna de las dos evita el error de aplicar contra el estado de otro ambiente. La ventaja real es otra: cada ambiente tiene su backend y su `.tfvars` versionados, y un diff muestra cualquier diferencia entre ellos. Con workspaces, las diferencias quedarían en condicionales sobre `terraform.workspace` dentro del código.
 - **Una carpeta por ambiente** (`envs/dev/main.tf` y así), cada una llamando a los módulos. Es más explícito, pero el módulo raíz se triplica y un cambio de arquitectura hay que hacerlo tres veces. Con tres ambientes iguales salvo el tamaño, no lo justifica.
 - **Terragrunt.** Resuelve la repetición de backends y variables, pero suma otra herramienta para dos personas y tres ambientes.
 - **DynamoDB para el lock.** Era lo habitual antes de `use_lockfile`. Es un recurso más para crear a mano y pagar, sin ventaja para nosotros.
-- **Estado local o en el repo.** Con dos personas y el CD aplicando, el estado tiene que estar en un lugar compartido y con lock. En el repo, además, quedaría a la vista de cualquiera.
+- **Estado local o en el repo.** Con applies desde una máquina y desde el CD, el estado tiene que estar en un lugar compartido y con lock. En el repo, además, quedaría a la vista de cualquiera.
 - **Claves con `random_password` normal o `manage_master_user_password`.** El primero guarda la clave en el estado. El segundo deja que RDS la rote cada 7 días sin que las tareas se enteren (ADR 0005).
 
 ## Consecuencias
 
 ### A favor
 
-- Un ambiente se levanta de cero con el mismo código y las mismas versiones. El CD lo hace en cada corrida con Test y Prod.
+- Un ambiente se levanta de cero con el mismo código y las mismas versiones. El CD lo va a hacer en cada corrida con Test y Prod: todavía no corrió contra AWS.
 - El diff de un PR muestra cualquier diferencia entre ambientes, porque está en un `.tfvars`.
 - Leer el estado no da ninguna clave.
 - Los errores de configuración se ven en el CI, sin credenciales ni costo.
 
 ### En contra, o a tener en cuenta
 
-- **Hay que hacer `init -reconfigure` al cambiar de ambiente.** Si no, el plan apunta al estado del ambiente anterior. Por eso hay que mirar que el plan diga `tero-<ambiente>` (runbook [interpretar un terraform plan](../runbooks/interpretar-terraform-plan.md)).
+- **Hay que hacer `init -reconfigure` al cambiar de ambiente.** Si no, el plan apunta al estado del ambiente anterior. Que el plan diga `tero-<ambiente>` no lo detecta, porque los nombres salen del `.tfvars`: lo delatan los valores de antes, que son de otro ambiente, y reemplazos que no esperabas. Después del `init`, `terraform output -raw cluster_name` dice a qué estado apunta (runbook [interpretar un terraform plan](../runbooks/interpretar-terraform-plan.md)).
 - **Las claves write-only se pueden desparejar.** Si un apply escribe solo la base o solo el secreto (un reemplazo, un apply cortado), quedan con claves distintas. Se arregla subiendo la versión de la clave (README de `infra/`).
-- **El primer apply de un ambiente va en tres fases**, porque RDS crea solo la base `orders`. El CD lo hace solo; a mano, está en el README de `infra/`.
+- **El primer apply de un ambiente va en tres fases**, porque RDS crea solo la base `orders`. El CD lo va a hacer solo; a mano, está en el README de `infra/`.
 - **Un apply cortado deja el lock tomado y el estado en `errored.tfstate`.** Con sesiones de 4 horas pasa. El arreglo está en el README de `infra/`.
 - **El bucket del estado vive en el lab de una persona.** Si ese lab se resetea, el estado se pierde con los ambientes (ADR 0005).
