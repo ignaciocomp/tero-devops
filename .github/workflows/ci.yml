@@ -4,7 +4,8 @@
 #
 # Orden: secretos, sast y dependencias corren en paralelo. Si pasan los tres, imagenes construye,
 # escanea y prueba las imágenes. Solo en push a main, publicar sube a GHCR exactamente los tar
-# que imagenes escaneó y probó. resumen junta el resultado de cada gate.
+# que imagenes escaneó y probó. lambda corre en paralelo con todo: las pruebas de la Lambda de
+# alertas (serverless/alertas). resumen junta el resultado de cada gate.
 name: CI
 
 on:
@@ -47,6 +48,9 @@ env:
   SEMGREP_MAX_WARNINGS: "1"
   # Servicios con imagen propia. carts se construye desde src/cart (el resto, desde src/<servicio>)
   SERVICIOS: ui catalog carts checkout orders admin
+  # Pruebas de la Lambda de alertas: el mismo Python que el runtime python3.13 (3.13.18). boto3 y
+  # pytest van fijos y con hash en serverless/alertas/tests/requirements.txt (ver el ADR 0006).
+  PYTHON_IMAGE: python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 jobs:
   secretos:
@@ -203,6 +207,40 @@ jobs:
             cat "$RUNNER_TEMP/trivy-fs-informe.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  lambda:
+    name: Lambda de alertas (pytest)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # No lo esperan imagenes ni publicar: la Lambda no es una imagen y la despliega Terraform.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pruebas del handler
+        run: |
+          # Sin credenciales ni llamadas a AWS: botocore Stubber contesta cada llamada. El código
+          # se monta de solo lectura, y el contenedor corre con el usuario del runner. pip instala
+          # solo wheels (PIP_ONLY_BINARY) y con hash (--require-hashes).
+          mkdir -p "$RUNNER_TEMP/pytest"
+          set +e
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e PIP_ONLY_BINARY=:all: -e PIP_DISABLE_PIP_VERSION_CHECK=1 -e PIP_NO_CACHE_DIR=1 \
+            -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$GITHUB_WORKSPACE/serverless/alertas:/src:ro" -w /src \
+            "$PYTHON_IMAGE" sh -c 'pip install -q --user --require-hashes --no-warn-script-location -r tests/requirements.txt && python -m pytest -q' \
+            > "$RUNNER_TEMP/pytest/salida.txt" 2>&1
+          estado=$?
+          set -e
+          cat "$RUNNER_TEMP/pytest/salida.txt"
+          {
+            echo "## Lambda de alertas (pytest)"
+            echo '```text'
+            tail -n 5 "$RUNNER_TEMP/pytest/salida.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$estado"
 
   imagenes:
     name: Imágenes (build, escaneo, prueba de humo y Newman)
@@ -515,7 +553,7 @@ jobs:
 
   resumen:
     name: Resumen
-    needs: [secretos, sast, dependencias, imagenes, publicar]
+    needs: [secretos, sast, dependencias, lambda, imagenes, publicar]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -526,6 +564,7 @@ jobs:
           SECRETOS: ${{ needs.secretos.result }}
           SAST: ${{ needs.sast.result }}
           DEPENDENCIAS: ${{ needs.dependencias.result }}
+          LAMBDA: ${{ needs.lambda.result }}
           IMAGENES: ${{ needs.imagenes.result }}
           PUBLICAR: ${{ needs.publicar.result }}
           PUBLICADAS: ${{ needs.publicar.outputs.publicadas }}
@@ -552,6 +591,7 @@ jobs:
             echo "|---|---|"
             echo "| Secretos (Gitleaks, todo el historial) | $(estado "$SECRETOS") |"
             echo "| SAST y quality gate (Semgrep) | $(estado "$SAST") |"
+            echo "| Lambda de alertas (pytest) | $(estado "$LAMBDA") |"
             echo "| Dependencias (Trivy fs) | $(estado "$DEPENDENCIAS") |"
             echo "| Imágenes: escaneo, prueba de humo y Newman | $(estado "$IMAGENES") |"
             echo "| Publicación en GHCR | $publicacion |"
