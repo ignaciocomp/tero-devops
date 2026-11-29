@@ -5,6 +5,7 @@
 - **Relacionada con:** los requisitos de seguridad y de CI de la entrega (SCA con gate, escaneo de imágenes antes de publicarlas, SAST, detección de secretos, análisis estático con umbrales y publicación en un registry, todo como código) y con la observación 5 de la auditoría: "no se puede repetir un despliegue de la misma manera".
 - **Actualización (2026-11-28):** se sumó el gate de pruebas de integración con Newman (issue #19, observación 4 de la auditoría). Ver [Pruebas de integración (Newman)](#pruebas-de-integración-newman).
 - **Actualización (2026-11-28):** se sumó el job `infra`, que corre `fmt`, `validate` y `terraform test` sobre `infra/`. Ver [Terraform](#terraform).
+- **Actualización (2026-11-28):** se sumó el job `lambda`, con las pruebas de la Lambda de alertas (issue #29, [ADR 0006](0006-lambda-de-alertas.md)).
 
 ## Contexto
 
@@ -26,7 +27,8 @@ secretos ──────┐
 sast ──────────┼──> imagenes ──> publicar (solo push a main)
 dependencias ──┘
 infra: en paralelo con todo, sin depender de ningún otro job
-resumen: corre siempre al final, con el resultado de los seis
+lambda: las pruebas de la Lambda de alertas, en paralelo con todos (no frena a imagenes)
+resumen: corre siempre al final, con el resultado de los siete
 ```
 
 1. **secretos, sast y dependencias** corren en paralelo sobre el código.
@@ -34,6 +36,8 @@ resumen: corre siempre al final, con el resultado de los seis
 3. **publicar** corre solo en `push` a `main` y solo si pasaron todos los anteriores. Sube a GHCR los mismos tar que se escanearon y probaron.
 4. **infra** prueba el Terraform de `infra/` sin credenciales de AWS: formato, validez y el plan de cada ambiente con providers simulados.
 5. **resumen** escribe en el resumen de la corrida el SHA, el resultado de cada gate y las imágenes publicadas.
+
+Desde el #29 (2026-11-28) hay un job más, **lambda**, con las pruebas de la Lambda de alertas ([ADR 0006](0006-lambda-de-alertas.md)). Corre en paralelo con los demás, y ni `imagenes` ni `publicar` lo esperan: la Lambda no es una imagen, y la despliega Terraform. Sigue la convención del workflow: Python en un contenedor con versión y digest, sin acciones nuevas, con el usuario del runner y el código de solo lectura.
 
 ### Gates y umbrales
 
@@ -43,6 +47,7 @@ resumen: corre siempre al final, con el resultado de los seis
 | SAST (seguridad) | Semgrep 1.186.0 | Código y Dockerfiles, packs `p/default`, `p/golang`, `p/python`, `p/javascript`, `p/typescript`, `p/nodejs` y `p/dockerfile`, más las reglas propias de `.semgrep/` (desde el PR del #18) | Hay al menos un hallazgo ERROR, CRITICAL o HIGH | `nosemgrep: <regla>` en la línea, con justificación |
 | Análisis estático (calidad) | Semgrep 1.186.0 | Lo mismo | Los hallazgos WARNING o MEDIUM superan `SEMGREP_MAX_WARNINGS` (hoy 1, la línea base medida) | Se baja el umbral con un PR |
 | Dependencias (SCA) | Trivy 0.76.2 `fs` | `package-lock.json`, `yarn.lock`, `go.mod` y `requirements.txt` | Hay una vulnerabilidad CRITICAL o HIGH **con parche disponible** | `.trivyignore`, solo si tiene parche y no se puede aplicar todavía; con justificación y vencimiento |
+| Lambda de alertas | pytest 9.2.0, con botocore Stubber | `serverless/alertas`: el handler, contra el modelo de las APIs de boto3 1.43.127, la versión del runtime | Falla alguna prueba (41 al sumarlo, el 2026-11-28) | No hay |
 | Imágenes | Trivy 0.76.2 `image` | El tar de cada una de las seis imágenes: paquetes de Debian y dependencias de cada lenguaje | Igual que dependencias | `.trivyignore` |
 | Prueba de humo | `scripts/smoke-test.sh` | El stack levantado con las imágenes escaneadas | Falla alguna prueba (eran 27 al escribir este ADR) | No hay |
 | Pruebas de integración | Newman 6.2.3 | El mismo stack: una compra a través de la UI, del catálogo a la orden (`tests/newman`) | Falla alguna aserción (12 al sumarlo) o algún request, o no corre ninguna aserción | No hay |
@@ -108,9 +113,9 @@ El job `infra` corre lo mismo que la sección "Pruebas sin AWS" del [README de `
 - **No depende de los otros jobs, ni ellos de él.** `publicar` no lo espera: las imágenes no cambian por el Terraform, y un error en `infra/` no tiene por qué frenar la publicación.
 - **`-lockfile=readonly`:** `init` falla si un provider no coincide con los hashes de `.terraform.lock.hcl`, en lugar de agregarlo.
 - **Si falla un paso, sigue con los demás**, así el resumen de la corrida muestra los tres ambientes y no solo el primero que falla. Si falla `init`, corta ahí.
-- **Todavía no es obligatorio.** Para que frene el merge hay que sumar `Terraform (fmt, validate y pruebas)` a los checks de la protección de `main` (ver el [ADR 0002](0002-estrategia-de-ramas.md)).
+- **Es un check obligatorio** de la protección de `main` desde que entra la Lambda de alertas (#29), junto con el de la Lambda: así la protección y el [ADR 0002](0002-estrategia-de-ramas.md) cambian a la vez.
 
-### Publicación: solo desde main y solo después de todos los gates
+### Publicación: solo desde main y solo después de los gates de seguridad y de imágenes
 
 Cada job corre en una máquina virtual distinta, así que las imágenes tienen que llegar de alguna forma al job que publica. Se eligió:
 
@@ -140,6 +145,7 @@ Todo lo que el pipeline ejecuta tiene versión fija:
 | Newman | 6.2.3 | `npx newman@6.2.3`, con las dependencias publicadas antes del 2026-11-27 a las 0:00 UTC (`npm_config_before`) |
 | Terraform | `hashicorp/terraform:1.16.6` | digest `sha256:bfffc1ded5fbf0a17beaaf22eb4793980abdb19d0761ff6a3a0efb2ab4d9b316`. Los providers, con los hashes de `infra/.terraform.lock.hcl` (`-lockfile=readonly`) |
 | actionlint (para validar el workflow) | `rhysd/actionlint:1.7.12` | digest `sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667` |
+| Python, para las pruebas de la Lambda de alertas | `python:3.13.18-slim-trixie` | digest `sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7`. Las dependencias, con versión y hash en `serverless/alertas/tests/requirements.txt` (`pip --require-hashes`) |
 | Runner | `ubuntu-24.04` | Versión explícita, no `ubuntu-latest` |
 
 - Las tres acciones son de GitHub (`actions/*`) y son las únicas: no hay acciones de terceros.
@@ -202,14 +208,14 @@ Para Newman (2026-11-28, issue #19):
 
 ### A favor
 
-- Nada llega al registry sin pasar todos los gates, y todo está definido en el repositorio.
+- Nada llega al registry sin pasar los gates de seguridad y de imágenes, y todo está definido en el repositorio. Los de Terraform y de la Lambda no la frenan: no cambian las imágenes.
 - Lo que se publica es exactamente lo que se escaneó y se probó, con verificación de hash y de ID de imagen.
 - Cada imagen publicada dice de qué commit sale (tag y etiqueta OCI).
 - Un solo job puede escribir en el registry, y no ejecuta código del repositorio.
 
 ### En contra, o a tener en cuenta
 
-- **El CI impide el merge.** Sus checks son obligatorios en la protección de `main` (issue #16, ver el [ADR 0002](0002-estrategia-de-ramas.md)): con uno en rojo, GitHub no deja mergear el PR. El registry, además, queda protegido, porque `publicar` corre solo si pasaron todos los gates.
+- **El CI impide el merge.** Sus checks son obligatorios en la protección de `main` (issue #16, ver el [ADR 0002](0002-estrategia-de-ramas.md)): con uno en rojo, GitHub no deja mergear el PR. El registry, además, queda protegido, porque `publicar` corre solo si pasaron los gates de seguridad y de imágenes.
 - **El pipeline puede ponerse rojo sin cambios en el código.** La base de Trivy se actualiza todos los días, y los packs de Semgrep se bajan del registry en cada corrida (no tienen versión fija). Para Trivy es lo buscado: una vulnerabilidad nueva con parche tiene que hacer fallar el gate. Para Semgrep, si una regla nueva rompe el gate, se ajusta con un PR.
 - **Para que los gates pasen hubo que actualizar dependencias.** Con el código de `5f19eae`, Trivy marcaba 75 vulnerabilidades CRITICAL y HIGH con parche en los `go.mod` de catalog y orders y en el `yarn.lock` de checkout, más las de la biblioteca estándar de Go 1.24 (que ya no recibe parches) y las de starlette y zlib en la imagen de carts. Se subió el builder a Go 1.27, se actualizaron los módulos de Go, el `yarn.lock` de checkout y FastAPI en carts, y carts aplica los parches de Debian en el build. El detalle, con antes y después, está en `docs/informes/seguridad.md`.
 - **carts ejecuta `apt-get upgrade` en el build.** Trae parches de Debian que la imagen base todavía no incluye. Hace que dos builds del mismo commit en días distintos puedan diferir, pero la imagen se construye una sola vez por commit y lo que se despliega es esa imagen, por SHA.

@@ -1,0 +1,108 @@
+{
+  "AlarmName": "tero-dev-alb-5xx",
+  "AlarmDescription": "Más del 5 % de los requests al ALB público terminan en 5xx. Runbook: https://github.com/ignaciocomp/tero-devops/blob/main/docs/runbooks/alarma-5xx.md",
+  "AWSAccountId": "123456789012",
+  "AlarmConfigurationUpdatedTimestamp": "2026-11-28T18:02:11.415+0000",
+  "NewStateValue": "ALARM",
+  "NewStateReason": "Threshold Crossed: 3 out of the last 5 datapoints [100.0 (28/11/26 21:42:00), 100.0 (28/11/26 21:41:00), 96.7 (28/11/26 21:40:00)] were greater than the threshold (5.0) (minimum 3 datapoints for OK -> ALARM transition).",
+  "StateChangeTime": "2026-11-28T21:43:12.345+0000",
+  "Region": "US East (N. Virginia)",
+  "AlarmArn": "arn:aws:cloudwatch:us-east-1:123456789012:alarm:tero-dev-alb-5xx",
+  "OldStateValue": "OK",
+  "OKActions": [
+    "arn:aws:sns:us-east-1:123456789012:tero-dev-alarmas"
+  ],
+  "AlarmActions": [
+    "arn:aws:sns:us-east-1:123456789012:tero-dev-alarmas"
+  ],
+  "InsufficientDataActions": [],
+  "Trigger": {
+    "Period": 60,
+    "EvaluationPeriods": 5,
+    "DatapointsToAlarm": 3,
+    "ComparisonOperator": "GreaterThanThreshold",
+    "Threshold": 5,
+    "TreatMissingData": "notBreaching",
+    "EvaluateLowSampleCountPercentile": "",
+    "Metrics": [
+      {
+        "Expression": "IF((FILL(requests, 0) + FILL(alb503, 0)) >= 20, 100 * (FILL(target5xx, 0) + FILL(alb5xx, 0)) / (FILL(requests, 0) + FILL(alb503, 0)), 0)",
+        "Id": "porcentaje",
+        "Label": "Requests con 5xx (%)",
+        "ReturnData": true
+      },
+      {
+        "Id": "alb503",
+        "MetricStat": {
+          "Metric": {
+            "Dimensions": [
+              {
+                "value": "app/tero-dev/0123456789abcdef",
+                "name": "LoadBalancer"
+              }
+            ],
+            "MetricName": "HTTPCode_ELB_503_Count",
+            "Namespace": "AWS/ApplicationELB"
+          },
+          "Period": 60,
+          "Stat": "Sum"
+        },
+        "ReturnData": false
+      },
+      {
+        "Id": "requests",
+        "MetricStat": {
+          "Metric": {
+            "Dimensions": [
+              {
+                "value": "app/tero-dev/0123456789abcdef",
+                "name": "LoadBalancer"
+              }
+            ],
+            "MetricName": "RequestCount",
+            "Namespace": "AWS/ApplicationELB"
+          },
+          "Period": 60,
+          "Stat": "Sum"
+        },
+        "ReturnData": false
+      },
+      {
+        "Id": "target5xx",
+        "MetricStat": {
+          "Metric": {
+            "Dimensions": [
+              {
+                "value": "app/tero-dev/0123456789abcdef",
+                "name": "LoadBalancer"
+              }
+            ],
+            "MetricName": "HTTPCode_Target_5XX_Count",
+            "Namespace": "AWS/ApplicationELB"
+          },
+          "Period": 60,
+          "Stat": "Sum"
+        },
+        "ReturnData": false
+      },
+      {
+        "Id": "alb5xx",
+        "MetricStat": {
+          "Metric": {
+            "Dimensions": [
+              {
+                "value": "app/tero-dev/0123456789abcdef",
+                "name": "LoadBalancer"
+              }
+            ],
+            "MetricName": "HTTPCode_ELB_5XX_Count",
+            "Namespace": "AWS/ApplicationELB"
+          },
+          "Period": 60,
+          "Stat": "Sum"
+        },
+        "ReturnData": false
+      }
+    ]
+  }
+}
