@@ -6,7 +6,9 @@ Hay una alarma por servicio: ui, catalog, carts, orders, checkout y admin. Cada 
 
 - Se dispara si pasa el 85 % (`alarm_memory_percent`) en **3 minutos seguidos**.
 - Sin datos no se dispara: un servicio sin tareas lo detecta la [alarma de 5xx](alarma-5xx.md).
-- Avisa por mail (tópico `tero-<ambiente>-alarmas`) al dispararse y al volver a OK. El mail trae el link a este runbook.
+- Si la tarea llega al 100 % en menos de 3 minutos sobre el umbral, ECS la mata antes de que la alarma se dispare. Es uno de los dos huecos que encontró la revisión del #46: un ciclo de OOM rápido no avisa. Lo taparía la fase 2 de la Lambda de alertas ([ADR 0006](../adr/0006-lambda-de-alertas.md)).
+- Avisa al dispararse y al volver a OK. El aviso lo arma la Lambda de alertas y llega a los mails del tópico `tero-<ambiente>-avisos`. Trae el valor, el estado del servicio en ECS con su SHA y su último despliegue, las tareas que ECS detuvo en los últimos 15 minutos (con `OutOfMemoryError` si alguna llegó al límite), los últimos errores del servicio y los links a este runbook, al dashboard y a Logs Insights. Si la Lambda falla, llega el mensaje crudo: ver el [runbook de la Lambda](alarma-lambda-alertas.md).
+- **Ojo con el OK sin valor.** Sin tarea no hay dato, y sin dato la alarma vuelve a OK: un "[OK] ... memoria (sin valor, ver el motivo)" puede ser la tarea que ECS acaba de matar. Por eso el aviso de OK trae también ECS y las tareas detenidas.
 
 Está definida en `infra/observability.tf`.
 
@@ -21,11 +23,16 @@ Si vuelve a pasar en cada tarea nueva, el servicio entra en un ciclo de reinicio
 
 ## Primeros 5 minutos
 
-1. **Abrí el dashboard** (`terraform output dashboard_url`), panel "Memoria por servicio":
+1. **Leé el aviso.** Ya trae hechos los primeros pasos:
+   - **¿Empezó con un despliegue?** La línea del servicio dice la hora del último despliegue y el SHA que corre.
+   - **¿ECS ya mató alguna tarea?** "Tarea detenida a las ...: OutOfMemoryError: Container killed due to memory usage (exit 137)" confirma que llegó al límite. Es el paso 3, ya hecho.
+   - **Últimos errores:** los 5 más nuevos del servicio, de 15 minutos antes a 1 después del cambio.
+   - Si algo no se pudo leer, lo dice en "Faltó contexto".
+2. **Abrí el dashboard** (`terraform output dashboard_url`), panel "Memoria por servicio":
    - **¿Sube de a poco y no baja?** Es probable una pérdida de memoria (leak): con el tiempo va a llegar al 100 %.
    - **¿Saltó de golpe?** Puede ser un pico de tráfico (mirá "Requests por minuto") o un request puntual muy pesado.
    - **¿Empezó con un despliegue?** Compará `terraform output image_tag` con el último merge a `main`.
-2. **¿ECS ya mató alguna tarea?**
+3. **¿ECS ya mató alguna tarea?** El aviso lo dice para los últimos 15 minutos. Para mirar más atrás (ECS muestra las tareas detenidas durante una hora):
 
    ```bash
    aws ecs list-tasks --cluster tero-<ambiente> --service-name <servicio> --desired-status STOPPED
@@ -34,7 +41,7 @@ Si vuelve a pasar en cada tarea nueva, el servicio entra en un ciclo de reinicio
    ```
 
    `OutOfMemoryError: Container killed due to memory usage` confirma que llegó al límite.
-3. **Mirá los logs del servicio** en Logs Insights (grupo `/tero/<ambiente>/<servicio>`), justo antes de la subida: requests muy lentos, errores repetidos o el mismo `path` muchas veces.
+4. **Mirá los logs del servicio** en Logs Insights (grupo `/tero/<ambiente>/<servicio>`), justo antes de la subida: requests muy lentos, errores repetidos o el mismo `path` muchas veces.
 
 ## Qué hacer
 
@@ -48,20 +55,24 @@ No conviene subir `alarm_memory_percent` para que deje de sonar: el límite de l
 
 ## Cómo probarla
 
-**Solo el aviso, sin romper nada.** Tiene que llegar el mail, y en el próximo minuto, con métricas normales, vuelve sola a OK:
+**Solo el aviso, sin romper nada.** En el próximo minuto, con métricas normales, la alarma vuelve sola a OK:
 
 ```bash
 aws cloudwatch set-alarm-state --alarm-name tero-<ambiente>-catalog-memoria \
   --state-value ALARM --state-reason "Prueba del runbook"
 ```
 
+En menos de un minuto tiene que llegar "[ALARM] tero-<ambiente> catalog: memoria (sin valor, ver el motivo)". Sin valor porque `set-alarm-state` no trae datos: el motivo es el texto de `--state-reason`. Trae igual el SHA y el estado de catalog en ECS, las tareas detenidas ("Ninguna tarea detenida...", si no hubo), los errores de `/tero/<ambiente>/catalog` y los links. Después llega "[OK] tero-<ambiente> catalog: memoria al N % (umbral 85 %)", con el valor real. Es la demo del "Hecho cuando" del #29: la ejecución queda en los logs de la Lambda (`MSYS_NO_PATHCONV=1 aws logs tail /aws/lambda/tero-<ambiente>-alertas --since 10m --format short`, con `MSYS_NO_PATHCONV=1` para que Git Bash no convierta el nombre del grupo en una ruta de Windows), y la prueba del camino de respaldo está en el [runbook de la Lambda](alarma-lambda-alertas.md).
+
 **Con la métrica real, en Dev o Test.** Se baja el umbral por debajo de lo que usan los servicios. Todas las alarmas de memoria pasan a ALARM en 3 o 4 minutos, y vuelven a OK al aplicar de nuevo con el valor normal. Los mails salen de `alarmas.auto.tfvars` (ver el README de `infra/`), así que el apply no toca las suscripciones:
 
 ```bash
 terraform apply -var-file=envs/dev.tfvars -var="image_tag=<SHA desplegado>" -var="alarm_memory_percent=1"
-# esperar el mail de cada servicio
+# esperar el aviso de cada servicio
 terraform apply -var-file=envs/dev.tfvars -var="image_tag=<SHA desplegado>"
 ```
+
+Cada aviso trae el valor real de su servicio, por encima del 1 %, con el umbral de 1 %.
 
 ## Al cerrar
 
