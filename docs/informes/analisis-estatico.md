@@ -3,7 +3,7 @@
 - **Fecha:** 2026-11-22
 - **Herramienta:** Semgrep 1.186.0, en el job `sast` del pipeline (ver el [ADR 0003](../adr/0003-ci-y-quality-gates.md)).
 - **Reglas:** packs del registry `p/default`, `p/golang`, `p/python`, `p/javascript`, `p/typescript`, `p/nodejs` y `p/dockerfile`. Desde el PR del #18 (2026-11-27), también las reglas propias de [`.semgrep/`](../../.semgrep/tero.yml).
-- **Alcance:** los archivos versionados del repo (96 al 2026-11-22): código de los seis servicios, Dockerfiles, HTML y configuración.
+- **Alcance:** los archivos versionados del repo (96 al 2026-11-22): código de los seis servicios, Dockerfiles, HTML y configuración. Desde el #44, también `infra/`, y desde el #29, la Lambda de alertas (`serverless/alertas`). Sin un `.semgrepignore` propio, Semgrep saltea por defecto las carpetas `tests/`: las pruebas de la Lambda quedan afuera, igual que en el CI.
 
 ## Umbrales (quality gate)
 
@@ -24,6 +24,17 @@ El umbral funciona como un trinquete: cualquier hallazgo nuevo de nivel WARNING 
 
 No hubo hallazgos ERROR. Semgrep además avisó que no pudo analizar del todo 4 Dockerfiles (ui, admin, carts y checkout): no interpreta bien los `RUN` con continuaciones de línea y comentarios intercalados, así que las reglas de Dockerfile cubren esos archivos solo en parte.
 
+**Con la Lambda de alertas (#29, 2026-11-28).** Medido con la misma imagen y los mismos packs del CI, sobre el árbol con el cambio y sobre `main`:
+
+| | `main` | Con la Lambda |
+|---|---|---|
+| ERROR, CRITICAL o HIGH | 0 | 0 |
+| WARNING o MEDIUM | 1 (`yarn-missing-minimal-age-gate`) | 1, el mismo |
+| INFO o LOW | 0 | 1: `aws-lambda-x-ray-tracing-not-active`, en `infra/alertas.tf` |
+
+- `aws-lambda-x-ray-tracing-not-active` (INFO) queda como está: INFO no cuenta para el umbral, y las trazas de X-Ray no le suman nada a una función de uno o dos segundos que ya registra cada ejecución en sus logs.
+- `aws-lambda-environment-unencrypted` (WARNING, en el bloque `environment` de la función) va con `nosemgrep`, como falso positivo: Lambda cifra las variables en reposo con su clave de AWS (`aws/lambda`), la regla pide una CMK, y las variables no llevan secretos, porque son ARN, nombres y URLs ([ADR 0006](../adr/0006-lambda-de-alertas.md)). Sin el `nosemgrep`, el WARNING pasa el umbral de 1 y el CI falla: se comprobó sacándolo.
+
 ## Riesgos aceptados
 
 Hallazgos reales que responden a una decisión escrita en un ADR, silenciados con `nosemgrep` según el [ADR 0003](../adr/0003-ci-y-quality-gates.md#cómo-se-maneja-una-excepción). No cuentan para el umbral, así que cada uno queda listado acá con su fecha de revisión.
@@ -35,7 +46,7 @@ Hallazgos reales que responden a una decisión escrita en un ADR, silenciados co
 | `insecure-load-balancer-tls-version` (listeners HTTP) | WARNING | `infra/alb.tf`: los cuatro del ALB interno | El tráfico no sale de la VPC, y el ALB interno solo acepta conexiones de los servicios ([ADR 0005](../adr/0005-learner-lab-e-infraestructura.md#riesgos-aceptados)) | TLS también adentro, con una CA privada, si se usa una cuenta propia | 2026-11-28 | 2026-12-31 |
 | `aws-elb-access-logs-not-enabled` | WARNING | `infra/alb.tf`: los dos ALB | Los access logs piden un bucket S3 con su política. Mientras, cada request queda en los logs JSON de los servicios y el ALB publica sus métricas en CloudWatch ([ADR 0005](../adr/0005-learner-lab-e-infraestructura.md#riesgos-aceptados)) | Bucket S3 de access logs con vencimiento | 2026-11-28 | 2026-12-31 |
 
-Los `nosemgrep` de `infra/` que no están en esta tabla son falsos positivos (grupos de logs y secretos "sin cifrar", que ya cifran claves de AWS). Están explicados en el ADR 0005.
+Los `nosemgrep` de `infra/` que no están en esta tabla son falsos positivos (grupos de logs y secretos "sin cifrar", que ya cifran claves de AWS). Están explicados en el ADR 0005. Desde el #29 se suma uno del mismo tipo: las variables de entorno de la Lambda de alertas, explicado en el [ADR 0006](../adr/0006-lambda-de-alertas.md).
 
 ## Interpretación
 

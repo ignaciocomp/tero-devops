@@ -3,6 +3,7 @@
 - **Estado:** aceptada
 - **Fecha:** 2026-11-28
 - **Relacionada con:** el issue #15 (decidir la nube), el #17 (base de Terraform, PR #44), el [ADR 0003](0003-ci-y-quality-gates.md) (excepciones de Semgrep) y el [ADR 0004](0004-tls-y-credenciales-hacia-los-datos.md) (TLS y credenciales hacia los datos).
+- **Actualización (2026-11-28, con el #29):** la fila de Lambda decía "Permitidas" con solo 8 acciones simuladas, y el provider usa más. Ahora dice cuáles se simularon, y lo que falta está en el [ADR 0006](0006-lambda-de-alertas.md#lo-que-se-simuló-en-el-learner-lab-y-lo-que-falta). Además, los avisos ya no dicen solo qué alarma cambió de estado: el tópico de avisos lleva extractos de los logs (ver "Riesgos aceptados").
 
 ## Contexto
 
@@ -21,7 +22,8 @@ El 27/11 se probó en el lab lo que necesita el proyecto. Se usó `aws iam simul
 | `elasticache:CreateReplicationGroup` con `cache.t4g.micro`, Redis 7.1, TLS, AUTH y cifrado en reposo, y `ModifyReplicationGroup` para rotar la clave | Permitidas |
 | Lo que el provider lee o agrega: tags al crear, `DescribeListenerAttributes`, `ListSecretVersionIds` y `DescribeServiceDeployments` | Permitidas |
 | `iam:CreateServiceLinkedRole` para ECS, ELB, RDS y ElastiCache | Permitida. El de ECS no existía y se crea en el primer apply |
-| CloudWatch (alarmas y dashboard), SNS, Lambda y EventBridge | Permitidas |
+| CloudWatch (alarmas y dashboard) y SNS | Permitidas |
+| Lambda: `CreateFunction`, `GetFunction`, `UpdateFunctionCode`, `DeleteFunction`, `AddPermission`, `RemovePermission`, `TagResource` e `InvokeFunction`. EventBridge: reglas y targets | Permitidas. Lo demás que usa el provider con la Lambda de alertas (versiones, firma de código, configuración asíncrona y concurrencia) se simula antes de su primer apply ([ADR 0006](0006-lambda-de-alertas.md)) |
 | `iam:CreateRole` | **Denegada** |
 | `iam:PassRole` sobre `LabRole` | Permitida |
 | `servicediscovery:CreateHttpNamespace` (Cloud Map, que usa Service Connect) | **Denegada** |
@@ -92,7 +94,7 @@ Los `nosemgrep` de `aws-cloudwatch-log-group-unencrypted` y `aws-secretsmanager-
 
 - La salida abierta de los servicios, que la necesitan para bajar imágenes de GHCR y llamar a las APIs de AWS. Achicarla pide endpoints de VPC y un registry dentro de AWS.
 - La base sin autenticación IAM: los servicios usan usuario y contraseña, con TLS ([ADR 0004](0004-tls-y-credenciales-hacia-los-datos.md)).
-- El tópico de SNS de las alarmas sin KMS. CloudWatch no puede publicar en un tópico cifrado con la clave que maneja AWS (`aws/sns`), así que haría falta una CMK propia, con su costo y una política de clave. Los avisos solo dicen qué alarma cambió de estado.
+- Los tópicos de SNS sin KMS: el de las alarmas y, desde el #29, el de avisos. CloudWatch no puede publicar en un tópico cifrado con la clave que maneja AWS (`aws/sns`), así que haría falta una CMK propia, con su costo y una política de clave. El de las alarmas lleva solo los mensajes de CloudWatch, que dicen qué alarma cambió de estado. El de avisos lleva además extractos de los logs, sin ids de clientes ni secretos: es un riesgo aceptado, con fecha de revisión, en el [ADR 0006](0006-lambda-de-alertas.md#riesgo-aceptado-el-tópico-avisos-sin-kms).
 - La VPC sin Flow Logs. Queda pendiente. En el lab tienen que ir a un bucket S3: mandarlos a CloudWatch Logs pide un rol que confíe en el servicio de Flow Logs, y la confianza de `LabRole` no lo incluye.
 
 ## Alternativas
