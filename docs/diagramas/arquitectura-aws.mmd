@@ -1,0 +1,61 @@
+%% Arquitectura de un ambiente de Tero en AWS (Learner Lab). Fuente editable: se exporta con
+%% mermaid-cli (ver docs/diagramas/README.md). Coincide con infra/ (Terraform).
+flowchart TB
+  usuario(["Usuario / navegador"])
+  equipo(["Equipo: admin desde admin_allowed_cidrs"])
+  ghcr[("GHCR<br/>ghcr.io/ignaciocomp/tero-*:SHA")]
+
+  subgraph aws["AWS us-east-1"]
+    subgraph vpc["VPC, 2 zonas"]
+      alb["ALB público<br/>:80 tienda (ui), :8081 admin"]
+      nat["NAT Gateway<br/>(solo Prod)"]
+      red["Tareas: en Dev y Test, subredes públicas con IP pública;<br/>en Prod, privadas detrás del NAT"]
+
+      subgraph ecs["ECS Fargate"]
+        ui["ui<br/>Node.js"]
+        admin["admin<br/>Node.js"]
+        catalog["catalog<br/>Go"]
+        carts["carts<br/>Python"]
+        checkout["checkout<br/>NestJS"]
+        orders["orders<br/>Go"]
+      end
+
+      albint["ALB interno<br/>catalog :8080, carts :8081,<br/>orders :8082, checkout :8083"]
+
+      subgraph datos["Subredes privadas"]
+        rds[("RDS PostgreSQL 16<br/>orders, catalogdb, cartdb<br/>TLS. Prod: Multi-AZ")]
+        redis[("ElastiCache Redis<br/>AUTH y TLS")]
+      end
+    end
+
+    sm["Secrets Manager<br/>tero-&lt;ambiente&gt;/db, /admin, /redis"]
+
+    subgraph obs["Observabilidad"]
+      logs["CloudWatch Logs<br/>/tero/&lt;ambiente&gt;/&lt;servicio&gt;, JSON"]
+      alarmas["Alarmas: 5xx del ALB,<br/>memoria por servicio"]
+      dash["Dashboard"]
+      snsA["SNS tero-&lt;ambiente&gt;-alarmas"]
+      lambda["Lambda tero-&lt;ambiente&gt;-alertas<br/>aviso con contexto"]
+      snsB["SNS tero-&lt;ambiente&gt;-avisos"]
+    end
+  end
+
+  mails(["Mails del equipo"])
+
+  usuario -->|HTTP :80| alb
+  equipo -->|HTTP :8081| alb
+  alb --> ui
+  alb --> admin
+  ui -->|catalog, carts, checkout, orders| albint
+  checkout -->|orders| albint
+  albint --> catalog & carts & checkout & orders
+  catalog & carts & orders & admin -->|SQL con TLS| rds
+  checkout -->|rediss://| redis
+  sm -.->|secretos al arrancar cada tarea| ecs
+  ghcr -.->|imagen por SHA| ecs
+  ecs -.->|logs JSON| logs
+  logs -.-> dash
+  alarmas --> snsA --> lambda --> snsB --> mails
+  lambda -.->|lee ECS y logs| logs
+  red -.- ecs
+  nat -.->|salida a internet en Prod| ecs
