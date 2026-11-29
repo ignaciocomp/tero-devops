@@ -33,7 +33,8 @@ Los ambientes corren en el **AWS Academy Learner Lab**. La decisión, lo que se 
 | Secretos | `secrets.tf` | Ver "Secretos" |
 | Roles de ECS | `iam.tf` | Ver "Learner Lab o cuenta propia" |
 | Grupos de logs | `modules/ecs-service` y `modules/data` | `/tero/<ambiente>/<servicio>` para los servicios, con los logs JSON tal cual (#24), y los de PostgreSQL, con vencimiento |
-| Alarmas, aviso por SNS y dashboard | `observability.tf` | Ver "Observabilidad" |
+| Alarmas, los dos tópicos de SNS y dashboard | `observability.tf` | Ver "Observabilidad" |
+| Lambda de alertas, con sus alarmas de respaldo | `alertas.tf` e `iam.tf`, con el código en [`serverless/alertas`](../serverless/alertas/README.md) | Arma el aviso de cada alarma, con el SHA, el estado en ECS y los últimos errores. Ver "Observabilidad" y el [ADR 0006](../docs/adr/0006-lambda-de-alertas.md) |
 
 ## Diferencias entre ambientes
 
@@ -90,9 +91,10 @@ Cada persona tiene su propio lab. Los tres ambientes y el bucket del estado van 
 
 Requisitos: Terraform 1.11 o posterior (por los atributos write-only) y credenciales de AWS en el entorno.
 
-Los comandos están en bash. En Windows, dos cuidados:
+Los comandos están en bash. En Windows, tres cuidados:
 
 - **Git Bash:** el CLI de AWS termina la salida con CRLF, así que un `$(aws ... --output text)` deja un `\r` al final. Se saca con `| tr -d '\r'`, como en el paso 1.
+- **Git Bash, con argumentos que empiezan con `/`:** antes de pasárselos a un programa de Windows, como el CLI de AWS, Git Bash los convierte en rutas de Windows. `aws logs tail /aws/lambda/tero-dev-alertas` busca el grupo `C:/Program Files/Git/aws/lambda/tero-dev-alertas`, que no existe. Esos comandos van con `MSYS_NO_PATHCONV=1` adelante, como `MSYS_NO_PATHCONV=1 aws logs tail /aws/lambda/tero-dev-alertas`.
 - **PowerShell 5.1:** un argumento con un punto, como `-var-file=envs/dev.tfvars`, le llega cortado a Terraform (`-var-file=envs/dev` y `.tfvars`). Pasa igual con `-backend-config=...`, `-out=...` y `-target=...`. Van entre comillas: `"-var-file=envs/dev.tfvars"`.
 
 ### 1. Crear el bucket del estado (una sola vez, a mano)
@@ -122,6 +124,7 @@ terraform apply dev.tfplan
 ```
 
 - **`-reconfigure`** es necesario al cambiar de ambiente: cada uno tiene su propio estado (`tero/<ambiente>/terraform.tfstate`). Ojo: nada impide planificar Dev contra el estado de Prod si te olvidás del `init`. Antes de aplicar, mirá que el plan diga `tero-<ambiente>`.
+- **El zip de la Lambda de alertas se arma en el plan**, en `infra/.build/alertas.zip` (git lo ignora). El `apply` de un plan guardado lo necesita, así que el plan y el apply van en la misma máquina. El CD (#26) tiene que planear y aplicar en el mismo job, o pasar `infra/.build/` junto con el plan.
 - **`image_tag`** es el SHA completo de un commit de `main` que el CI publicó en GHCR. No va en el `.tfvars`: el CD (#26) pasa el mismo SHA a Dev, Test y Prod. Una etiqueta como `latest` o `main` no se acepta.
 - **`admin_allowed_cidrs`** está vacío en los tres ambientes, así que el panel de admin no es accesible hasta que se agregue un rango (por ejemplo, la IP de quien lo usa, con `/32`). `0.0.0.0/0` no se acepta.
 - **El `apply` espera a que terminen los despliegues** (`wait_for_steady_state`). Si las tareas nuevas no arrancan, ECS vuelve a la versión anterior y el `apply` falla.
@@ -284,20 +287,36 @@ El CI corre lo mismo en cada PR y en cada push a `main` (job `Terraform (fmt, va
 - que la versión de cada clave llega a su secreto;
 - que no se acepten un `image_tag` que no sea un SHA, un admin abierto a internet ni un mapa de servicios incompleto;
 - las alarmas: una de 5xx, que también ve la tienda caída (los 503 sin target), y una de memoria por servicio, con sus umbrales, y que sin datos no se disparen;
-- que cada mail de `alarm_emails` se suscriba al tópico, y que no se acepten mails inválidos ni umbrales fuera de rango.
+- que cada mail de `alarm_emails` se suscriba al tópico de avisos, y que no se acepten mails inválidos ni umbrales fuera de rango;
+- la Lambda de alertas (`tests/alertas.tftest.hcl`): en el lab usa `LabRole`, y en cuenta propia, un rol con solo ocho acciones; escucha en el tópico de las alarmas, con el permiso solo desde ahí, y publica en el de avisos, así que no hay loop; si falla, el evento va a avisos (`on_failure`, un reintento y 15 minutos), y las dos alarmas de respaldo avisan directo a avisos; la función, con su grupo de logs, Python 3.13, fuera de la VPC y los seis grupos de los servicios; el interruptor `alertas_apagada`, y el dashboard con la Lambda.
+
+`alertas.tftest.hcl` necesita que los ARN tengan valor ya en el plan, así que usa `override_during = plan` y valores fijos en los mocks. Arma el zip de verdad: si falta `serverless/alertas/src/alertas.py`, falla.
 
 ## Observabilidad
 
-Está en `observability.tf`. Usa solo las métricas que AWS publica sin costo (`AWS/ApplicationELB`, `AWS/ECS`, `AWS/RDS` y `AWS/ElastiCache`) y los logs JSON de los servicios (#24). No hace falta Container Insights.
+Está en `observability.tf` y en `alertas.tf`. Usa solo las métricas que AWS publica sin costo (`AWS/ApplicationELB`, `AWS/ECS`, `AWS/RDS`, `AWS/ElastiCache`, `AWS/Lambda` y `AWS/SNS`) y los logs JSON de los servicios (#24). No hace falta Container Insights.
+
+### Cómo llega un aviso
+
+```text
+alarma ──> SNS tero-<ambiente>-alarmas ──> Lambda tero-<ambiente>-alertas ──> SNS tero-<ambiente>-avisos ──> mails
+```
+
+- **Las alarmas avisan al tópico `tero-<ambiente>-alarmas`**, al dispararse y al volver a OK. Su único suscriptor es la Lambda de alertas.
+- **La Lambda arma el aviso** con lo que el mail de CloudWatch no trae: el SHA que corre y desde cuándo, el estado de cada servicio en ECS, las tareas que ECS detuvo y los últimos errores de los logs, con los links al runbook, al dashboard y a Logs Insights. Lo publica en `tero-<ambiente>-avisos`, donde están los mails. Cómo funciona y qué trae: [`serverless/alertas`](../serverless/alertas/README.md) y el [ADR 0006](../docs/adr/0006-lambda-de-alertas.md).
+- **Si la Lambda falla**, la alarma no se pierde: Lambda reintenta una vez y manda el evento crudo a avisos (`on_failure`), y dos alarmas de respaldo avisan directo a avisos (ver la tabla de abajo).
+- **Para apagar la Lambda** sin borrarla, `alertas_apagada = true`: los avisos llegan crudos. En una emergencia alcanza con la CLI, pero el próximo `apply` la vuelve a prender si la variable sigue en `false` (ver el runbook).
 
 ### Alarmas
 
-| Alarma | Se dispara si | Runbook |
-|---|---|---|
-| `tero-<ambiente>-alb-5xx` | Más del 5 % de los requests al ALB público (la tienda y admin) terminan en 5xx, de un servicio o del ALB, en 3 de los últimos 5 minutos, con al menos 20 requests por minuto. También con la tienda entera caída (ui sin tareas) | [alarma-5xx.md](../docs/runbooks/alarma-5xx.md) |
-| `tero-<ambiente>-<servicio>-memoria` (una por servicio) | La tarea que más memoria usa pasa el 85 % de lo reservado, 3 minutos seguidos. Al 100 %, ECS la mata | [alarma-memoria.md](../docs/runbooks/alarma-memoria.md) |
+| Alarma | Se dispara si | Avisa a | Runbook |
+|---|---|---|---|
+| `tero-<ambiente>-alb-5xx` | Más del 5 % de los requests al ALB público (la tienda y admin) terminan en 5xx, de un servicio o del ALB, en 3 de los últimos 5 minutos, con al menos 20 requests por minuto. También con la tienda entera caída (ui sin tareas) | alarmas, y de ahí, la Lambda | [alarma-5xx.md](../docs/runbooks/alarma-5xx.md) |
+| `tero-<ambiente>-<servicio>-memoria` (una por servicio) | La tarea que más memoria usa pasa el 85 % de lo reservado, 3 minutos seguidos. Al 100 %, ECS la mata | alarmas, y de ahí, la Lambda | [alarma-memoria.md](../docs/runbooks/alarma-memoria.md) |
+| `tero-<ambiente>-alertas-errores` | La Lambda de alertas falló al menos una vez en los últimos 5 minutos | avisos, directo | [alarma-lambda-alertas.md](../docs/runbooks/alarma-lambda-alertas.md) |
+| `tero-<ambiente>-alarmas-sin-entregar` | Un cambio de estado no le llegó a la Lambda: SNS no la pudo invocar, o el tópico de alarmas ya no tiene su suscripción | avisos, directo | [alarma-lambda-alertas.md](../docs/runbooks/alarma-lambda-alertas.md) |
 
-Las dos avisan al tópico de SNS `tero-<ambiente>-alarmas`, al dispararse y al volver a OK. Los umbrales se cambian por ambiente con `alarm_5xx_percent`, `alarm_min_requests` y `alarm_memory_percent`. Cada runbook explica cómo probar su alarma: solo el aviso, con `aws cloudwatch set-alarm-state`, o de punta a punta en Dev.
+Los umbrales se cambian por ambiente con `alarm_5xx_percent`, `alarm_min_requests` y `alarm_memory_percent`. Cada runbook explica cómo probar su alarma: solo el aviso, con `aws cloudwatch set-alarm-state`, o de punta a punta en Dev.
 
 **Quién recibe los avisos.** Los mails no se versionan. Van en `infra/alarmas.auto.tfvars`, que git ignora y Terraform carga solo en cada `plan` y `apply` desde `infra/`, así ningún comando del README ni de los runbooks necesita pasarlos:
 
@@ -307,6 +326,7 @@ cp alarmas.auto.tfvars.example alarmas.auto.tfvars   # y poner los mails
 
 - **Sin ese archivo, un `apply` borra las suscripciones.** Lo tiene que tener quien aplica, en la carpeta desde la que aplica.
 - **Cada mail tiene que confirmar la suscripción:** AWS manda un mail con un link, y recién después llegan los avisos.
+- **Los mails están en `tero-<ambiente>-avisos`.** Con la Lambda de alertas (#29) pasaron del tópico de alarmas al de avisos, y eso reemplaza cada suscripción: en el primer apply con la Lambda, cada mail tiene que confirmar de nuevo. Se mira con `aws sns list-subscriptions-by-topic --topic-arn "$(terraform output -raw avisos_topic_arn | tr -d '\r')"`.
 - **En Test y Prod hay que confirmar de nuevo cada vez que se recrean**, porque el tópico es otro. Hasta que alguien confirma, las alarmas de ese ambiente no avisan. Antes de la defensa, confirmar los de Prod.
 - **Los mails aparecen en el plan**, porque son la clave de cada suscripción (`for_each` no acepta valores sensibles). Si algún día el CD aplica desde Actions, en este repo público, la variable tiene que salir de un secret y llevar un alias del equipo, no mails personales.
 
@@ -322,13 +342,15 @@ cp alarmas.auto.tfvars.example alarmas.auto.tfvars   # y poner los mails
 3. **Cada servicio:** CPU y memoria por servicio. La memoria tiene marcado el umbral de la alarma.
 4. **Los datos:** CPU, conexiones y espacio libre de PostgreSQL, y CPU y conexiones de Redis. Muchas conexiones de golpe suelen ser reconexiones después de un corte.
 5. **Errores de los logs:** cuántos requests con 5xx registró cada servicio, y la tabla con los últimos errores (`service`, `msg`, `path`, `status`, `error`).
-6. **Llamados entre servicios:** requests y 5xx del ALB interno, solo en el Learner Lab. Si la tienda da 5xx y acá también, el problema está en un backend.
+6. **La Lambda de alertas:** sus invocaciones, errores y duración, y lo que el tópico de alarmas publicó, le entregó y no le pudo entregar. Es lo que miran las dos alarmas de respaldo.
+7. **Llamados entre servicios:** requests y 5xx del ALB interno, solo en el Learner Lab. Si la tienda da 5xx y acá también, el problema está en un backend.
 
 ## Learner Lab o cuenta propia
 
 | | Learner Lab (hoy) | Cuenta propia |
 |---|---|---|
 | `lab_role_name` | `"LabRole"`: rol de ejecución. Las tareas van sin rol | `null`: Terraform crea un rol de ejecución que solo baja imágenes, escribe logs y lee los secretos del ambiente, y un rol de tarea sin permisos |
+| Rol de la Lambda de alertas (sale de `lab_role_name`) | `LabRole`, cuya confianza incluye `lambda.amazonaws.com` | `tero-<ambiente>-alertas`, que solo escribe sus logs, lee los de los seis servicios, mira esos servicios y sus tareas en ECS y publica en avisos |
 | `service_connect` | `false`: ALB interno (Cloud Map está denegado) | `true`: los servicios se llaman por nombre, como en compose |
 
 ## Secretos
@@ -349,7 +371,7 @@ Los seis paquetes de GHCR son públicos, así que ECS los baja sin credenciales.
 `infra/` pasa por el mismo Semgrep del CI, que trae reglas de Terraform. Los `nosemgrep` son de dos tipos, según el [ADR 0003](../docs/adr/0003-ci-y-quality-gates.md):
 
 - **Riesgos aceptados**, con su ADR, su mejora prevista y su fecha de revisión, en el [ADR 0005](../docs/adr/0005-learner-lab-e-infraestructura.md#riesgos-aceptados): los listeners HTTP de los dos ALB y los access logs.
-- **Falsos positivos:** los grupos de logs y los secretos "sin cifrar". Ya los cifran claves de AWS, y la regla solo pide una CMK propia.
+- **Falsos positivos:** los grupos de logs, los secretos y las variables de entorno de la Lambda de alertas "sin cifrar". Ya los cifran claves de AWS, y la regla solo pide una CMK propia (las variables de la Lambda, además, no llevan secretos: ver el [ADR 0006](../docs/adr/0006-lambda-de-alertas.md)).
 
 ## Pendiente
 
@@ -357,3 +379,4 @@ Los seis paquetes de GHCR son públicos, así que ECS los baja sin credenciales.
 - **Flow Logs de la VPC**, a un bucket S3 (ver el ADR 0005).
 - **Health check de contenedor.** Las imágenes son distroless, sin shell ni `curl`. Hoy el circuit breaker se guía por el health check de los ALB.
 - **HTTPS y access logs de los ALB:** son riesgos aceptados, con fecha de revisión en el ADR 0005.
+- **La fase 2 de la Lambda de alertas:** una regla de EventBridge con las tareas de ECS que se detienen solas, para que un ciclo de OOM rápido o una tarea que no arranca avisen aunque las alarmas no lo vean (ver el ADR 0006).

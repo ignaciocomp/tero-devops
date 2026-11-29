@@ -1,32 +1,51 @@
-# Observabilidad de cada ambiente: un tópico de SNS para avisar, dos alarmas con su runbook en
-# docs/runbooks/, y un dashboard de CloudWatch.
+# Observabilidad de cada ambiente: dos alarmas con su runbook en docs/runbooks/, dos tópicos de
+# SNS (alarmas, al que avisan las alarmas, y avisos, donde están los mails) y un dashboard de
+# CloudWatch. Entre los dos tópicos está la Lambda de alertas (alertas.tf), que convierte cada
+# cambio de estado en un aviso con contexto.
 #
-# Todas las métricas son las que AWS publica gratis (AWS/ApplicationELB, AWS/ECS, AWS/RDS y
-# AWS/ElastiCache): no hace falta Container Insights. Los errores de la aplicación salen de los
-# logs JSON de cada servicio (#24), con Logs Insights.
+# Todas las métricas son las que AWS publica gratis (AWS/ApplicationELB, AWS/ECS, AWS/RDS,
+# AWS/ElastiCache, AWS/Lambda y AWS/SNS): no hace falta Container Insights. Los errores de la
+# aplicación salen de los logs JSON de cada servicio (#24), con Logs Insights.
 
 locals {
   service_names = keys(local.app_services)
 }
 
 # ── Aviso ─────────────────────────────────────────────────────────────────
+#
+# alarmas -> Lambda de alertas -> avisos -> mails. Son dos tópicos para que no haya un loop: la
+# Lambda escucha en uno y publica en el otro. Si la Lambda falla, el evento llega crudo a avisos
+# (on_failure), y dos alarmas de respaldo avisan directo a avisos (alertas.tf).
+#
+# Ninguno de los dos se cifra con KMS (ver el ADR 0005 y el ADR 0006): CloudWatch publica en los
+# dos (las alarmas en alarmas, y las de respaldo en avisos), y no puede publicar en un tópico
+# cifrado con la clave que maneja AWS (aws/sns). Haría falta una CMK propia, con su costo y una
+# política de clave que le permita usarla a CloudWatch.
 
-# Las alarmas avisan acá, al dispararse y al volver a OK. El tópico no se cifra con KMS (ver el
-# ADR 0005), porque CloudWatch no puede publicar en un tópico cifrado con la clave que
-# maneja AWS (aws/sns): haría falta una CMK propia, con su costo y una política de clave que le
-# permita usarla a CloudWatch. Los avisos dicen qué alarma cambió de estado, sin datos de la
+# Las alarmas avisan acá, al dispararse y al volver a OK. Su único suscriptor es la Lambda de
+# alertas. Lleva solo los mensajes de CloudWatch: qué alarma cambió de estado, sin datos de la
 # aplicación ni de los usuarios.
 resource "aws_sns_topic" "alarms" {
   name = "${local.name}-alarmas"
 }
 
+# Lo que lee la gente: el aviso con contexto que arma la Lambda y, si la Lambda falla, el evento
+# crudo y las alarmas de respaldo. Lleva extractos de los logs de los servicios (el método, el
+# path sin ids de clientes, el status y el error), y va solo a los mails del equipo.
+resource "aws_sns_topic" "avisos" {
+  name = "${local.name}-avisos"
+}
+
 # Cada mail recibe un pedido de confirmación de AWS, y recién después llegan los avisos. Los
 # mails no se versionan: van en infra/alarmas.auto.tfvars, que git ignora y Terraform carga solo
 # en cada plan y apply (ver el README). Un apply sin ese archivo borra las suscripciones.
+# Están en avisos, y no en alarmas: así llega un solo mail por cambio de estado, el aviso con
+# contexto (o el crudo, si la Lambda falla). Pasaron de alarmas a avisos con el #29, y eso
+# reemplazó cada suscripción: cada mail confirma de nuevo, una vez por ambiente.
 resource "aws_sns_topic_subscription" "email" {
   for_each = toset(var.alarm_emails)
 
-  topic_arn = aws_sns_topic.alarms.arn
+  topic_arn = aws_sns_topic.avisos.arn
   protocol  = "email"
   endpoint  = each.value
 }
@@ -155,21 +174,27 @@ resource "aws_cloudwatch_metric_alarm" "memory" {
 # Qué mirar y en qué orden está en el README de infra ("Observabilidad").
 
 locals {
-  region_props = { region = var.region }
+  # Lo usan el output dashboard_url y la Lambda de alertas, que lo pone en cada aviso.
+  dashboard_url = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/${local.name}"
+  region_props  = { region = var.region }
 
   dashboard_widgets = concat(
     [
       {
         type = "text", x = 0, y = 0, width = 24, height = 2
         properties = {
-          markdown = "## Tero (${var.environment})\nArriba, el estado de las alarmas. Después, por filas: lo que ve el cliente (ALB público), cada servicio, la base y Redis, y los errores de los logs. En el Learner Lab, al final, los llamados entre servicios (ALB interno). [Runbooks](${local.runbooks_url})"
+          markdown = "## Tero (${var.environment})\nArriba, el estado de las alarmas, con las dos de respaldo de la Lambda de alertas. Después, por filas: lo que ve el cliente (ALB público), cada servicio, la base y Redis, los errores de los logs y la Lambda de alertas. En el Learner Lab, al final, los llamados entre servicios (ALB interno). [Runbooks](${local.runbooks_url})"
         }
       },
       {
         type = "alarm", x = 0, y = 2, width = 24, height = 3
         properties = {
-          title  = "Alarmas"
-          alarms = concat([aws_cloudwatch_metric_alarm.alb_5xx.arn], [for a in aws_cloudwatch_metric_alarm.memory : a.arn])
+          title = "Alarmas"
+          alarms = concat(
+            [aws_cloudwatch_metric_alarm.alb_5xx.arn],
+            [for a in aws_cloudwatch_metric_alarm.memory : a.arn],
+            [aws_cloudwatch_metric_alarm.alertas_errores.arn, aws_cloudwatch_metric_alarm.alarmas_sin_entregar.arn],
+          )
         }
       },
       # Fila 1: la tienda, en el ALB público.
@@ -286,11 +311,41 @@ locals {
           query = "${join(" | ", [for s in local.service_names : "SOURCE '${module.service[s].log_group_name}'"])} | filter level = 'error' | fields @timestamp, service, msg, path, status, error | sort @timestamp desc | limit 50"
         })
       },
+      # Fila 5: la Lambda de alertas (alertas.tf). A la izquierda, si corre y si falla. A la
+      # derecha, si el tópico de las alarmas le entrega lo que recibe: lo que mira la alarma
+      # alarmas-sin-entregar.
+      {
+        type = "metric", x = 0, y = 29, width = 12, height = 6
+        properties = merge(local.region_props, {
+          title  = "Lambda de alertas: invocaciones, errores y duración"
+          view   = "timeSeries"
+          period = 60
+          metrics = [
+            ["AWS/Lambda", "Invocations", "FunctionName", aws_lambda_function.alertas.function_name, { stat = "Sum", label = "Invocaciones" }],
+            ["AWS/Lambda", "Errors", "FunctionName", aws_lambda_function.alertas.function_name, { stat = "Sum", label = "Errores" }],
+            ["AWS/Lambda", "Duration", "FunctionName", aws_lambda_function.alertas.function_name, { stat = "Maximum", label = "Duración máxima (ms)", yAxis = "right" }],
+          ]
+        })
+      },
+      {
+        type = "metric", x = 12, y = 29, width = 12, height = 6
+        properties = merge(local.region_props, {
+          title  = "Tópico de alarmas: publicados, entregados a la Lambda y fallidos"
+          view   = "timeSeries"
+          stat   = "Sum"
+          period = 300
+          metrics = [
+            ["AWS/SNS", "NumberOfMessagesPublished", "TopicName", aws_sns_topic.alarms.name, { label = "Publicados" }],
+            ["AWS/SNS", "NumberOfNotificationsDelivered", "TopicName", aws_sns_topic.alarms.name, { label = "Entregados" }],
+            ["AWS/SNS", "NumberOfNotificationsFailed", "TopicName", aws_sns_topic.alarms.name, { label = "Fallidos" }],
+          ]
+        })
+      },
     ],
     # Con el ALB interno (Learner Lab), una fila más: los llamados entre servicios.
     [
       for lb in aws_lb.internal : {
-        type = "metric", x = 0, y = 29, width = 24, height = 6
+        type = "metric", x = 0, y = 35, width = 24, height = 6
         properties = merge(local.region_props, {
           title  = "Llamados entre servicios (ALB interno): requests y 5xx por minuto"
           view   = "timeSeries"
