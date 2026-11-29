@@ -44,6 +44,5 @@ infra/.build/
 Thumbs.db
 .idea/
 
-# Archivos de trabajo del CD (scripts/cd): planes, el tfvars de la fase 1 y los reportes de Newman
+# Archivos de trabajo del CD (scripts/cd): planes, el tfvars de la fase 1 y la lista del estado
 infra/.cd/
-.cd-newman/

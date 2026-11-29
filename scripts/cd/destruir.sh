@@ -5,8 +5,10 @@
 # Uso: bash scripts/cd/destruir.sh <test|prod>
 #
 # Dev no se destruye acá: se pausa (pausar.sh). En Prod, primero se apaga la protección contra
-# borrado con un apply que no redespliega nada (el mismo SHA), y después se destruye. RDS deja el
-# snapshot final de Prod (tero-prod-final-<sufijo>), que se borra a mano cuando ya no sirve.
+# borrado de la base y del ALB, con un apply limitado a esos dos recursos: un apply completo
+# retomaría lo que haya quedado pendiente de un despliegue cortado y podría fallar antes del
+# destroy. El destroy corre igual aunque ese paso falle. RDS deja el snapshot final de Prod
+# (tero-prod-final-<sufijo>), que se borra a mano cuando ya no sirve.
 source "$(dirname "$0")/lib.sh"
 
 AMBIENTE="${1:-}"
@@ -19,7 +21,8 @@ resumen "## Destruir $AMBIENTE"
 resumen ""
 iniciar "$AMBIENTE"
 
-if ! tf state list -no-color 2>/dev/null | grep -q .; then
+listar_recursos
+if [ ! -s "$CD_DIR/recursos.txt" ]; then
   resumen "- El estado está vacío: no hay nada que destruir."
   exit 0
 fi
@@ -29,20 +32,35 @@ fi
 SHA="$(sha_desplegado)"
 SHA="${SHA:-${CD_SHA:-}}"
 if ! sha_valido "$SHA"; then
-  error "No hay un SHA para pasarle a Terraform: ni el desplegado ni CD_SHA."
+  error "No hay un SHA para pasarle a Terraform: ni el del último apply ni CD_SHA."
+  resumen "- **$AMBIENTE quedó prendido: no había un SHA para destruirlo.** Ver \"Apagar un ambiente\" en el README de infra/."
   exit 1
 fi
 VARS=("-var-file=envs/$AMBIENTE.tfvars" "-var=image_tag=$SHA")
 
 if [ "$AMBIENTE" = prod ]; then
   VARS+=("-var=deletion_protection=false")
-  echo "::group::Apagar la protección contra borrado"
-  tf apply -no-color -auto-approve "${VARS[@]}"
-  echo "::endgroup::"
+  # Solo los que están en el estado: con -target, uno que no está se crearía.
+  objetivos=()
+  for recurso in module.data.aws_db_instance.this aws_lb.this; do
+    if en_el_estado "$recurso"; then objetivos+=("-target=$recurso"); fi
+  done
+  if [ ${#objetivos[@]} -gt 0 ]; then
+    echo "::group::Apagar la protección contra borrado"
+    if ! tf apply -no-color -auto-approve -lock-timeout=5m "${VARS[@]}" "${objetivos[@]}"; then
+      aviso "No se pudo apagar la protección contra borrado: el destroy corre igual, y puede fallar."
+    fi
+    echo "::endgroup::"
+  fi
 fi
 
 echo "::group::terraform destroy ($AMBIENTE)"
-tf destroy -no-color -auto-approve "${VARS[@]}"
+if ! tf destroy -no-color -auto-approve -lock-timeout=5m "${VARS[@]}"; then
+  echo "::endgroup::"
+  error "Falló el destroy de $AMBIENTE: el ambiente sigue prendido y gastando crédito."
+  resumen "- **$AMBIENTE quedó prendido: falló el destroy.** Ver \"Apagar un ambiente\" en el README de infra/."
+  exit 1
+fi
 echo "::endgroup::"
 resumen "- **$AMBIENTE destruido.**"
 if [ "$AMBIENTE" = prod ]; then

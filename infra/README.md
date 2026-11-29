@@ -74,12 +74,20 @@ Repetir los pasos 1 y 2 no alcanza. Sin credenciales, Terraform no puede subir e
 3. `terraform state push errored.tfstate`. Aplicar sin subirlo bifurca el estado.
 4. `terraform plan`, y revisar lo que quedó *tainted*. Si el plan crea o reemplaza la base o el replication group sin su `aws_secretsmanager_secret_version`, o al revés, se sube la versión de esa clave en el mismo apply (ver "Si la base o Redis quedan con otra clave que el secreto").
 
+Si el apply lo corría el CD, el `errored.tfstate` quedó cifrado en el artifact `estado-<ambiente>` de la corrida, por un día: se baja, se descifra con el comando del encabezado de `scripts/cd/guardar-estado.sh` y se sigue desde el paso 1, en `infra/` (ver el ADR 0007).
+
 ### Qué queda prendido
 
-Según la estimación del ADR 0005, Dev y Test cuestan unos USD 4,8 por día cada uno, y Prod unos 8,1. Con los tres prendidos todo el día, el crédito no llega a la defensa. Por eso:
+Según la estimación del ADR 0005, Dev y Test cuestan unos USD 4,8 por día cada uno, y Prod unos 8,1. El crédito es de USD 40: con cualquiera de los tres prendido todo el día, no llega a la defensa. Por eso:
 
-- **Dev** queda prendido.
-- **Test y Prod** se levantan para las corridas del CD y para la defensa, y se destruyen después (ver "Apagar un ambiente").
+- **Dev queda pausado**: los seis servicios en 0 y la base parada, unos USD 2 por día. Los ALB, Redis y el NAT no se pueden parar. Se prende para cada sesión de trabajo.
+- **Test y Prod** existen solo durante una corrida del CD, que los crea y los destruye al final (ver "Apagar un ambiente"). Para la defensa, una corrida con `mantener_prod` un rato antes, y después se baja.
+
+**Prender Dev para una sesión**, de una de estas dos formas:
+- **Con el CD**: `hasta = dev` y `pausar_dev` desmarcado. Despliega el SHA que se elija y arranca la base si está parada.
+- **A mano**: primero la base, `aws rds start-db-instance --db-instance-identifier tero-dev` y `aws rds wait db-instance-available --db-instance-identifier tero-dev`, y después el `plan` y el `apply` de siempre, que devuelven los servicios a las tareas del `.tfvars`. Con la base parada, los servicios no arrancan y el apply falla por el circuit breaker.
+
+**Pausarlo al terminar**, desde la raíz del repo, en Git Bash y con las credenciales del lab en la terminal: `bash scripts/cd/pausar.sh`. Lee de `cd.yml` las imágenes de Terraform y del CLI de AWS, así que no necesita nada más. No hay que correrlo mientras otra persona trabaja en Dev.
 
 Además, la cuota de Fargate por defecto es de 6 vCPU, y con los tres ambientes prendidos un despliegue de Prod puede no entrar.
 
@@ -163,7 +171,7 @@ terraform apply dev.tfplan
   "executionRoleArn": "<LabRole>",
   "containerDefinitions": [{
     "name": "db-init",
-    "image": "public.ecr.aws/docker/library/postgres:16-alpine",
+    "image": "public.ecr.aws/docker/library/postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
     "essential": true,
     "environment": [
       { "name": "PGHOST", "value": "<db_address>" },
@@ -256,7 +264,7 @@ Dev y Test se destruyen directo:
 terraform destroy -var-file=envs/test.tfvars -var="image_tag=$(terraform output -raw image_tag)"
 ```
 
-Prod tiene protección contra borrado. Primero se apaga la protección y después se destruye. El apply va con el SHA desplegado, así no redespliega nada:
+Prod tiene protección contra borrado. Primero se apaga la protección y después se destruye. El apply va con el SHA desplegado, así no redespliega nada. Si Prod quedó a medio crear, ese apply retomaría lo pendiente: en ese caso se limita a los dos recursos con `-target=module.data.aws_db_instance.this -target=aws_lb.this` (solo los que estén en `terraform state list`), como hace `scripts/cd/destruir.sh`:
 
 ```bash
 terraform apply   -var-file=envs/prod.tfvars -var="image_tag=$(terraform output -raw image_tag)" -var="deletion_protection=false"

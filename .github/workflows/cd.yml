@@ -1,9 +1,10 @@
 # CD de Tero: promueve la misma imagen (por SHA) de Dev a Test y a Prod, con Newman como gate
-# después de cada despliegue y rollback al SHA anterior si el gate falla.
-# Decisiones: docs/adr/0007-cd.md. Los pasos de cada ambiente están en scripts/cd/.
+# después de cada despliegue y rollback al SHA anterior donde lo había.
+# Decisiones: docs/adr/0007-cd.md. Los pasos de cada ambiente están en scripts/cd/. Cómo correrlo:
+# README, "Entrega continua (CD)".
 #
 # Se dispara a mano (Actions > CD > Run workflow), coordinado con quien cargó las credenciales de
-# la sesión del Learner Lab en los secrets del repo: duran 4 horas.
+# la sesión del Learner Lab en los secrets de los environments dev, test y prod: duran 4 horas.
 #
 # Orden: verificar (el SHA es de main, el CI pasó y las imágenes están en GHCR) -> dev -> test
 # -> prod. Test y Prod se crean en cada corrida y se destruyen al final; Dev se pausa.
@@ -52,7 +53,8 @@ defaults:
     shell: bash
 
 env:
-  # Las mismas versiones que .github/workflows/ci.yml: si cambian ahí, cambian acá.
+  # Las mismas versiones que .github/workflows/ci.yml: si cambian ahí, cambian acá. scripts/cd/
+  # lee de acá las de Terraform y el CLI de AWS cuando corre suelto.
   TERRAFORM_IMAGE: hashicorp/terraform:1.16.6@sha256:bfffc1ded5fbf0a17beaaf22eb4793980abdb19d0761ff6a3a0efb2ab4d9b316
   NEWMAN_IMAGE: node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
   NEWMAN_VERSION: "6.2.3"
@@ -83,8 +85,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Sin el valor en el mensaje: no está validado todavía.
           if ! [[ "$CD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::El SHA tiene que ser completo, de 40 caracteres en minúscula: '$CD_SHA'"
+            echo "::error::El SHA tiene que ser completo, de 40 caracteres en minúscula."
             exit 1
           fi
           if ! git merge-base --is-ancestor "$CD_SHA" origin/main; then
@@ -117,6 +120,7 @@ jobs:
             echo "- \`$CD_SHA\` es de main."
             echo "- [Corrida $corrida del CI]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$corrida): en verde, con las imágenes publicadas."
             echo "- Las seis imágenes están en GHCR con ese tag."
+            echo "- La infra (\`infra/\` y \`scripts/cd/\`) es la de \`$GITHUB_SHA\`, la punta de main."
           } >> "$GITHUB_STEP_SUMMARY"
 
   dev:
@@ -135,6 +139,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+          ALARM_EMAILS: ${{ secrets.ALARM_EMAILS }}
           PROBAR_ROLLBACK: ${{ inputs.probar_rollback }}
         run: |
           if [ "$PROBAR_ROLLBACK" = true ]; then
@@ -143,13 +148,14 @@ jobs:
             bash scripts/cd/desplegar.sh dev "$CD_SHA"
           fi
 
+      # Solo los JUnit: el JSON trae los cuerpos de las respuestas y queda en el runner.
       - name: Subir el reporte de Newman
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: newman-dev
-          path: .cd-newman/
-          if-no-files-found: ignore
+          path: ${{ runner.temp }}/newman/*.xml
+          if-no-files-found: warn
           retention-days: 30
 
       - name: Pausar Dev
@@ -159,6 +165,23 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
         run: bash scripts/cd/pausar.sh
+
+      # Si un apply se cortó (por ejemplo, venció la sesión), lo que creó quedó en errored.tfstate y
+      # no en S3. Se guarda cifrado, porque el repo es público (README de infra/, "Si la sesión
+      # vence en medio de un apply").
+      - name: Cifrar el estado que no se pudo subir
+        if: ${{ failure() && hashFiles('infra/errored.tfstate') != '' }}
+        env:
+          CLAVE_ESTADO: ${{ secrets.CLAVE_ESTADO }}
+        run: bash scripts/cd/guardar-estado.sh
+      - name: Subir el estado cifrado
+        if: ${{ failure() && hashFiles('infra/errored.tfstate') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: estado-dev
+          path: ${{ runner.temp }}/estado/
+          if-no-files-found: error
+          retention-days: 1
 
   test:
     name: Test
@@ -177,6 +200,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+          ALARM_EMAILS: ${{ secrets.ALARM_EMAILS }}
         run: bash scripts/cd/desplegar.sh test "$CD_SHA"
 
       - name: Subir el reporte de Newman
@@ -184,8 +208,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: newman-test
-          path: .cd-newman/
-          if-no-files-found: ignore
+          path: ${{ runner.temp }}/newman/*.xml
+          if-no-files-found: warn
           retention-days: 30
 
       # También si el despliegue falló a mitad: un Test a medio crear también gasta crédito.
@@ -197,13 +221,28 @@ jobs:
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
         run: bash scripts/cd/destruir.sh test
 
+      - name: Cifrar el estado que no se pudo subir
+        if: ${{ failure() && hashFiles('infra/errored.tfstate') != '' }}
+        env:
+          CLAVE_ESTADO: ${{ secrets.CLAVE_ESTADO }}
+        run: bash scripts/cd/guardar-estado.sh
+      - name: Subir el estado cifrado
+        if: ${{ failure() && hashFiles('infra/errored.tfstate') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: estado-test
+          path: ${{ runner.temp }}/estado/
+          if-no-files-found: error
+          retention-days: 1
+
   prod:
     name: Prod
     needs: test
     if: ${{ inputs.hasta == 'prod' && !inputs.probar_rollback }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    # El environment prod pide la aprobación de la otra persona antes de empezar.
+    # El environment prod pide la aprobación de la otra persona antes de empezar. La espera corre
+    # con el mismo reloj que la sesión del lab: hay que aprobar enseguida.
     environment: prod
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -215,6 +254,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+          ALARM_EMAILS: ${{ secrets.ALARM_EMAILS }}
         run: bash scripts/cd/desplegar.sh prod "$CD_SHA"
 
       - name: Subir el reporte de Newman
@@ -222,8 +262,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: newman-prod
-          path: .cd-newman/
-          if-no-files-found: ignore
+          path: ${{ runner.temp }}/newman/*.xml
+          if-no-files-found: warn
           retention-days: 30
 
       - name: Destruir Prod
@@ -233,3 +273,17 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
         run: bash scripts/cd/destruir.sh prod
+
+      - name: Cifrar el estado que no se pudo subir
+        if: ${{ failure() && hashFiles('infra/errored.tfstate') != '' }}
+        env:
+          CLAVE_ESTADO: ${{ secrets.CLAVE_ESTADO }}
+        run: bash scripts/cd/guardar-estado.sh
+      - name: Subir el estado cifrado
+        if: ${{ failure() && hashFiles('infra/errored.tfstate') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: estado-prod
+          path: ${{ runner.temp }}/estado/
+          if-no-files-found: error
+          retention-days: 1

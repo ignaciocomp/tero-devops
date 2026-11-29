@@ -169,9 +169,43 @@ Solo en un push a `main`, y si pasaron los gates de seguridad y de imágenes, la
 El workflow [`.github/workflows/cd.yml`](.github/workflows/cd.yml) despliega un SHA de `main` en Dev, Test y Prod, en ese orden. Se dispara a mano (Actions > CD > Run workflow), con las credenciales de una sesión del Learner Lab cargadas en los secrets. Las decisiones están en el [ADR 0007](docs/adr/0007-cd.md).
 
 - **Antes de desplegar**, verifica que el SHA sea de `main`, que su CI haya pasado y que las seis imágenes estén en GHCR: una imagen que no pasó los gates no se promueve.
-- **En cada ambiente**, despliega y corre la colección de Newman contra la tienda. Si falla, vuelve al SHA anterior y no pasa al ambiente siguiente.
+- **En cada ambiente**, despliega y corre la colección de Newman contra la tienda. Si el apply o Newman fallan y el ambiente ya tenía otro SHA, vuelve a ese SHA, lo prueba y no sigue. Si el ambiente se creó en esta corrida, el job falla y el ambiente se destruye.
 - **Test y Prod se crean en cada corrida**, con el primer apply en tres fases, y **se destruyen al final** para cuidar el crédito. Dev se pausa.
 - **Prod pide aprobación** antes de empezar.
+
+### Antes de la primera corrida
+
+Lo hace el dueño del repo, una sola vez:
+
+1. **Los environments `dev`, `test` y `prod`** (Settings > Environments), con "Deployment branches" limitado a `main` en los tres. En `prod`, "Required reviewers" con los dos integrantes y "Prevent self-review". Si el CD corre antes de que existan, GitHub los crea sin reglas y Prod no pide aprobación.
+2. **En cada environment, los secrets fijos:**
+   - `ALARM_EMAILS`: los mails de las alarmas, como lista en JSON (`["nombre@dominio"]`). Sin él, el CD no despliega, porque el apply borraría las suscripciones.
+   - `CLAVE_ESTADO`: una clave al azar (por ejemplo, `openssl rand -hex 32`) para cifrar el estado si un apply se corta.
+
+### Antes de cada corrida
+
+1. **Start Lab** en el lab de Nacho, donde están el estado y los ambientes, para tener las 4 horas enteras.
+2. **Las credenciales de esa sesión** en cada environment: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` y `AWS_SESSION_TOKEN`, por ejemplo con `gh secret set --env`. Las carga Nacho, justo antes de correr.
+3. **El SHA:** el completo, de 40 caracteres, de un commit de `main` con el CI en verde. Sale de `git log --first-parent --format='%H %s' origin/main`.
+4. Si la corrida llega a Prod, la otra persona tiene que estar para aprobarlo enseguida: la espera corre con el mismo reloj que la sesión.
+
+### Entradas
+
+| Entrada | Por defecto | Para qué |
+|---|---|---|
+| `sha` | (obligatoria) | El commit de `main` que se despliega |
+| `hasta` | `prod` | Hasta qué ambiente llegar: `dev`, `test` o `prod` |
+| `probar_rollback` | no | Solo Dev: el gate falla a propósito y se ve el rollback. Necesita otro SHA desplegado en Dev, y saltea Test y Prod |
+| `pausar_dev` | sí | Pausar Dev al terminar. Desmarcado, Dev queda prendido, por ejemplo para una sesión de trabajo |
+| `mantener_test` | no | No destruir Test al terminar |
+| `mantener_prod` | no | No destruir Prod al terminar, por ejemplo para la defensa. Se baja con otra corrida sin la marca, o a mano |
+
+### Al terminar
+
+- **Dev** queda pausado (salvo con `pausar_dev` desmarcado), y **Test y Prod**, destruidos (salvo con `mantener_test` o `mantener_prod`).
+- De Prod queda el snapshot final de la base, que se borra a mano cuando ya no sirve.
+- **El resumen de la corrida** dice, por ambiente, qué SHA se desplegó, los planes, cuántas aserciones de Newman pasaron, si hubo rollback y qué quedó prendido. Los reportes JUnit quedan como artifact (`newman-<ambiente>`).
+- **Si un apply se cortó** (por ejemplo, porque venció la sesión), el estado que no se pudo subir queda cifrado en el artifact `estado-<ambiente>`, por un día. Qué hacer con él está en el ADR 0007, en "Si la sesión vence en medio de un apply".
 
 ## Infraestructura
 
