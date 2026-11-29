@@ -93,7 +93,7 @@ run "avisos_por_mail" {
 
   assert {
     condition     = length(aws_sns_topic_subscription.email) == 2 && alltrue([for s in aws_sns_topic_subscription.email : s.protocol == "email"])
-    error_message = "Cada mail de alarm_emails se suscribe al tópico de las alarmas."
+    error_message = "Cada mail de alarm_emails se suscribe al tópico de avisos, donde publica la Lambda de alertas (que sea ese tópico lo comprueba alertas.tftest.hcl)."
   }
 }
 

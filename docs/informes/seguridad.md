@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-11-22
 - **Código analizado:** `main` en `5f19eae` (antes) y la rama `ci/seguridad-y-build` con las correcciones (después).
-- **Actualizado:** 2026-11-27, con los hallazgos de la revisión manual que resolvió el PR del #18, y 2026-11-28, con el Redis de la nube del PR #44.
+- **Actualizado:** 2026-11-27, con los hallazgos de la revisión manual que resolvió el PR del #18, y 2026-11-28, con el Redis de la nube del PR #44 y con la Lambda de alertas del #29.
 - **Herramientas:** Gitleaks 8.30.1, Trivy 0.76.2 y Semgrep 1.186.0, con las mismas versiones y opciones que el pipeline (ver el [ADR 0003](../adr/0003-ci-y-quality-gates.md)).
 
 ## Resumen
@@ -86,6 +86,21 @@ Cuando Debian publique un parche, el gate falla en la corrida siguiente, porque 
 ## Análisis estático (Semgrep)
 
 Ningún hallazgo ERROR. Los detalles, con los dos falsos positivos y la recomendación pendiente, están en el [informe de análisis estático](analisis-estatico.md). Hay además riesgos aceptados silenciados con `nosemgrep`: desde el #18, el TLS sin verificar el certificado de admin, y desde el #44, los listeners HTTP y los access logs de los ALB. Están listados en la [tabla de riesgos aceptados](analisis-estatico.md#riesgos-aceptados) de ese informe.
+
+## Lambda de alertas (#29)
+
+La función `tero-<ambiente>-alertas` lee el estado de ECS y los logs de los servicios, y manda avisos por mail ([ADR 0006](../adr/0006-lambda-de-alertas.md)). Lo que se miró, desde la seguridad:
+
+| Tema | Cómo queda |
+|---|---|
+| Permisos | En el Learner Lab corre con `LabRole`, que tiene permisos casi de consola: no se pueden crear roles. En cuenta propia, Terraform crea un rol con ocho acciones: escribir sus logs, leer los de los seis servicios (`logs:FilterLogEvents`), mirar esos servicios y sus tareas en ECS (`DescribeServices`, `ListTasks` limitado al cluster, `DescribeTasks` y `DescribeTaskDefinition`) y publicar en el tópico de avisos. Ninguna escribe en ECS ni lee secretos |
+| Entrada | Solo SNS, desde el tópico de las alarmas: el permiso de la función tiene `source_arn`. El mensaje se trata como datos. Los grupos de logs salen de la configuración de Terraform, no del mensaje, y del mensaje solo se usa el nombre del servicio para leer su estado en ECS, siempre en el cluster del ambiente |
+| Salida | Un solo tópico, `tero-<ambiente>-avisos`. La función va fuera de la VPC y no acepta conexiones: solo llama a las APIs de AWS |
+| Datos en el aviso | Extractos de los logs: método, path, status y error. Los ids de los clientes se tapan en los paths (`/carts/:cliente/...`), y la query string se saca. Los logs no llevan secretos ni cuerpos de los requests. La función no registra el `UnsubscribeUrl` ni la firma del evento de SNS |
+| Tópicos sin KMS | CloudWatch publica en los dos tópicos y no puede hacerlo con la clave de AWS (`aws/sns`). El de avisos es un riesgo aceptado, con revisión el 2026-12-31 ([ADR 0006](../adr/0006-lambda-de-alertas.md#riesgo-aceptado-el-tópico-avisos-sin-kms)) |
+| El mail crudo del respaldo | El JSON que manda `on_failure` trae el `UnsubscribeUrl` de la suscripción de la Lambda. Si alguien lo abre, la Lambda deja de recibir las alarmas: lo detecta la alarma `alarmas-sin-entregar`, y `terraform apply` vuelve a crear la suscripción. El runbook pide no abrir esos links |
+| Dependencias | El zip no lleva dependencias: usa el boto3 del runtime. Las de las pruebas van con versión y hash en `serverless/alertas/tests/requirements.txt`, que Trivy `fs` escanea: 12 paquetes, 0 vulnerabilidades el 2026-11-28 |
+| Secretos | Gitleaks, con las reglas de `.gitleaks.toml`, no encuentra nada en el árbol con el cambio. Las credenciales de las pruebas son falsas (`testing`), y Stubber no deja que ninguna llamada llegue a AWS |
 
 ## Hallazgos de la revisión manual
 

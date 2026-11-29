@@ -171,7 +171,7 @@ variable "container_insights" {
 # ── Alarmas ──
 
 variable "alarm_emails" {
-  description = "Mails que reciben los avisos de las alarmas. No se versionan: van en infra/alarmas.auto.tfvars, que git ignora (ver alarmas.auto.tfvars.example). Cada mail tiene que confirmar la suscripción desde el aviso de AWS."
+  description = "Mails que reciben los avisos de las alarmas: se suscriben al tópico tero-<ambiente>-avisos, donde publica la Lambda de alertas (y su respaldo). No se versionan: van en infra/alarmas.auto.tfvars, que git ignora (ver alarmas.auto.tfvars.example). Cada mail tiene que confirmar la suscripción desde el aviso de AWS."
   type        = list(string)
   default     = []
 
@@ -212,4 +212,14 @@ variable "alarm_memory_percent" {
     condition     = var.alarm_memory_percent > 0 && var.alarm_memory_percent < 100
     error_message = "alarm_memory_percent tiene que estar entre 0 y 100."
   }
+}
+
+# ── Lambda de alertas ──
+
+variable "alertas_apagada" {
+  description = "Apaga la Lambda de alertas sin borrarla. Con true, su concurrencia reservada pasa a 0: Lambda manda cada evento directo a on_failure y los avisos llegan crudos a los mails. Con false (lo normal), corre sin concurrencia reservada. Ver docs/runbooks/alarma-lambda-alertas.md."
+  type        = bool
+  default     = false
+  # Con null, el provider no sabría si apagarla: se pide true o false.
+  nullable = false
 }

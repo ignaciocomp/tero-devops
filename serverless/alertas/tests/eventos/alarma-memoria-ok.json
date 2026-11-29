@@ -1,0 +1,43 @@
+{
+  "AlarmName": "tero-dev-catalog-memoria",
+  "AlarmDescription": "catalog usa más del 85 % de la memoria reservada. Runbook: https://github.com/ignaciocomp/tero-devops/blob/main/docs/runbooks/alarma-memoria.md",
+  "AWSAccountId": "123456789012",
+  "AlarmConfigurationUpdatedTimestamp": "2026-11-28T18:02:11.415+0000",
+  "NewStateValue": "OK",
+  "NewStateReason": "Threshold Crossed: 1 out of the last 3 datapoints [42.0 (28/11/26 21:46:00)] was not greater than the threshold (85.0) (minimum 1 datapoint for ALARM -> OK transition).",
+  "StateChangeTime": "2026-11-28T21:47:12.345+0000",
+  "Region": "US East (N. Virginia)",
+  "AlarmArn": "arn:aws:cloudwatch:us-east-1:123456789012:alarm:tero-dev-catalog-memoria",
+  "OldStateValue": "ALARM",
+  "OKActions": [
+    "arn:aws:sns:us-east-1:123456789012:tero-dev-alarmas"
+  ],
+  "AlarmActions": [
+    "arn:aws:sns:us-east-1:123456789012:tero-dev-alarmas"
+  ],
+  "InsufficientDataActions": [],
+  "Trigger": {
+    "MetricName": "MemoryUtilization",
+    "Namespace": "AWS/ECS",
+    "StatisticType": "Statistic",
+    "Statistic": "MAXIMUM",
+    "Unit": null,
+    "Dimensions": [
+      {
+        "value": "catalog",
+        "name": "ServiceName"
+      },
+      {
+        "value": "tero-dev",
+        "name": "ClusterName"
+      }
+    ],
+    "Period": 60,
+    "EvaluationPeriods": 3,
+    "DatapointsToAlarm": 3,
+    "ComparisonOperator": "GreaterThanThreshold",
+    "Threshold": 85,
+    "TreatMissingData": "notBreaching",
+    "EvaluateLowSampleCountPercentile": ""
+  }
+}

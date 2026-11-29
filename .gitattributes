@@ -8,3 +8,8 @@
 .gitleaksignore text eol=lf
 .trivyignore text eol=lf
 pg_hba.conf text eol=lf
+
+# El código de la Lambda de alertas va siempre en LF: Terraform arma el zip con ese archivo, y con
+# CRLF el zip armado en Windows daría otro hash que en Linux. Así, un apply desde otra máquina (o
+# desde el CD) redesplegaría la función sin que cambie el código.
+serverless/alertas/src/*.py text eol=lf
