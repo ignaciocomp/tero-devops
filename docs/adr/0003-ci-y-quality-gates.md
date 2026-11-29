@@ -4,6 +4,8 @@
 - **Fecha:** 2026-11-22
 - **Relacionada con:** los requisitos de seguridad y de CI de la entrega (SCA con gate, escaneo de imágenes antes de publicarlas, SAST, detección de secretos, análisis estático con umbrales y publicación en un registry, todo como código) y con la observación 5 de la auditoría: "no se puede repetir un despliegue de la misma manera".
 - **Actualización (2026-11-28):** se sumó el gate de pruebas de integración con Newman (issue #19, observación 4 de la auditoría). Ver [Pruebas de integración (Newman)](#pruebas-de-integración-newman).
+- **Actualización (2026-11-28):** se sumó el job `infra`, que corre `fmt`, `validate` y `terraform test` sobre `infra/`. Ver [Terraform](#terraform).
+- **Actualización (2026-11-28):** se sumó el job `lambda`, con las pruebas de la Lambda de alertas (issue #29, [ADR 0006](0006-lambda-de-alertas.md)).
 
 ## Contexto
 
@@ -24,14 +26,16 @@ Un solo workflow, `.github/workflows/ci.yml`, que corre en cada `pull_request` (
 secretos ──────┐
 sast ──────────┼──> imagenes ──> publicar (solo push a main)
 dependencias ──┘
+infra: en paralelo con todo, sin depender de ningún otro job
 lambda: las pruebas de la Lambda de alertas, en paralelo con todos (no frena a imagenes)
-resumen: corre siempre al final, con el resultado de los seis
+resumen: corre siempre al final, con el resultado de los siete
 ```
 
 1. **secretos, sast y dependencias** corren en paralelo sobre el código.
 2. **imagenes** corre solo si pasan los tres: construye las seis imágenes una vez, las exporta a tar, escanea cada tar y levanta el stack con esas mismas imágenes para la prueba de humo y las pruebas de integración (Newman).
 3. **publicar** corre solo en `push` a `main` y solo si pasaron todos los anteriores. Sube a GHCR los mismos tar que se escanearon y probaron.
-4. **resumen** escribe en el resumen de la corrida el SHA, el resultado de cada gate y las imágenes publicadas.
+4. **infra** prueba el Terraform de `infra/` sin credenciales de AWS: formato, validez y el plan de cada ambiente con providers simulados.
+5. **resumen** escribe en el resumen de la corrida el SHA, el resultado de cada gate y las imágenes publicadas.
 
 Desde el #29 (2026-11-28) hay un job más, **lambda**, con las pruebas de la Lambda de alertas ([ADR 0006](0006-lambda-de-alertas.md)). Corre en paralelo con los demás, y ni `imagenes` ni `publicar` lo esperan: la Lambda no es una imagen, y la despliega Terraform. Sigue la convención del workflow: Python en un contenedor con versión y digest, sin acciones nuevas, con el usuario del runner y el código de solo lectura.
 
@@ -47,6 +51,7 @@ Desde el #29 (2026-11-28) hay un job más, **lambda**, con las pruebas de la Lam
 | Imágenes | Trivy 0.76.2 `image` | El tar de cada una de las seis imágenes: paquetes de Debian y dependencias de cada lenguaje | Igual que dependencias | `.trivyignore` |
 | Prueba de humo | `scripts/smoke-test.sh` | El stack levantado con las imágenes escaneadas | Falla alguna prueba (eran 27 al escribir este ADR) | No hay |
 | Pruebas de integración | Newman 6.2.3 | El mismo stack: una compra a través de la UI, del catálogo a la orden (`tests/newman`) | Falla alguna aserción (12 al sumarlo) o algún request, o no corre ninguna aserción | No hay |
+| Terraform | Terraform 1.16.6 | `infra/`: el formato, la configuración y el plan de Dev, Test y Prod con providers simulados (`infra/tests`) | Un archivo sin formato, un error de `validate` o una prueba que falla (13 por ambiente al sumarlo) | No hay |
 
 Semgrep mezcla dos escalas de severidad según la regla: la clásica (ERROR, WARNING, INFO) y la nueva (CRITICAL, HIGH, MEDIUM, LOW). El workflow las agrupa: ERROR, CRITICAL y HIGH son el gate de seguridad; WARNING y MEDIUM, el quality gate; INFO y LOW solo se informan. El resumen de cada corrida muestra los conteos y la lista de hallazgos, y el JSON completo queda como artifact (`semgrep`) durante 30 días.
 
@@ -99,6 +104,17 @@ Las 25 vulnerabilidades de las dependencias de Newman no se pueden arreglar desd
 
 Las dos cosas son riesgos aceptados y van con fecha, como pide "Cómo se maneja una excepción": se revisan a más tardar el 2026-12-31, y antes si sale una versión nueva de Newman o de la imagen de Node 24. Están también en el [informe de seguridad](../informes/seguridad.md#hallazgos-de-la-revisión-manual), y cómo se vuelven a medir, en la [evidencia](#evidencia).
 
+### Terraform
+
+El job `infra` corre lo mismo que la sección "Pruebas sin AWS" del [README de `infra/`](../../infra/README.md): `init` sin backend, `fmt -check`, `validate` y `terraform test` con el `.tfvars` de cada ambiente.
+
+- **No necesita credenciales.** `terraform test` usa providers simulados (`mock_provider`), así que el job no toca AWS ni tiene secretos.
+- **Corre en cada PR, toque o no `infra/`.** Con un filtro por ruta, en los PRs que no tocan `infra/` el check no se reportaría, y si es obligatorio, GitHub deja esos PRs esperando para siempre.
+- **No depende de los otros jobs, ni ellos de él.** `publicar` no lo espera: las imágenes no cambian por el Terraform, y un error en `infra/` no tiene por qué frenar la publicación.
+- **`-lockfile=readonly`:** `init` falla si un provider no coincide con los hashes de `.terraform.lock.hcl`, en lugar de agregarlo.
+- **Si falla un paso, sigue con los demás**, así el resumen de la corrida muestra los tres ambientes y no solo el primero que falla. Si falla `init`, corta ahí.
+- **Es un check obligatorio** de la protección de `main` desde que entra la Lambda de alertas (#29), junto con el de la Lambda: así la protección y el [ADR 0002](0002-estrategia-de-ramas.md) cambian a la vez.
+
 ### Publicación: solo desde main y solo después de los gates de seguridad y de imágenes
 
 Cada job corre en una máquina virtual distinta, así que las imágenes tienen que llegar de alguna forma al job que publica. Se eligió:
@@ -127,6 +143,7 @@ Todo lo que el pipeline ejecuta tiene versión fija:
 | Trivy | `aquasec/trivy:0.76.2` | digest `sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb` |
 | Node, para Newman | `node:24.22.3-alpine` | digest `sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5` |
 | Newman | 6.2.3 | `npx newman@6.2.3`, con las dependencias publicadas antes del 2026-11-27 a las 0:00 UTC (`npm_config_before`) |
+| Terraform | `hashicorp/terraform:1.16.6` | digest `sha256:bfffc1ded5fbf0a17beaaf22eb4793980abdb19d0761ff6a3a0efb2ab4d9b316`. Los providers, con los hashes de `infra/.terraform.lock.hcl` (`-lockfile=readonly`) |
 | actionlint (para validar el workflow) | `rhysd/actionlint:1.7.12` | digest `sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667` |
 | Python, para las pruebas de la Lambda de alertas | `python:3.13.18-slim-trixie` | digest `sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7`. Las dependencias, con versión y hash en `serverless/alertas/tests/requirements.txt` (`pip --require-hashes`) |
 | Runner | `ubuntu-24.04` | Versión explícita, no `ubuntu-latest` |
@@ -191,7 +208,7 @@ Para Newman (2026-11-28, issue #19):
 
 ### A favor
 
-- Nada llega al registry sin pasar los gates de seguridad y de imágenes, y todo está definido en el repositorio. El de la Lambda no frena la publicación: la Lambda no es una imagen.
+- Nada llega al registry sin pasar los gates de seguridad y de imágenes, y todo está definido en el repositorio. Los de Terraform y de la Lambda no la frenan: no cambian las imágenes.
 - Lo que se publica es exactamente lo que se escaneó y se probó, con verificación de hash y de ID de imagen.
 - Cada imagen publicada dice de qué commit sale (tag y etiqueta OCI).
 - Un solo job puede escribir en el registry, y no ejecuta código del repositorio.
@@ -208,6 +225,7 @@ Para Newman (2026-11-28, issue #19):
 - **Visibilidad del paquete en GHCR.** La primera publicación crea cada paquete como privado. Si se quieren públicos, hay que cambiarlo una vez en la configuración del paquete.
 - **Los logs de diagnóstico** (`docker compose logs`) pueden incluir valores del `.env`; están ocultos por `::add-mask::`.
 - **Tiempo.** La primera corrida en GitHub (PR #41, 2026-11-22) tardó unos 4 minutos y medio en total: secretos, SAST y dependencias en paralelo, menos de un minuto; el job de imágenes, que construye las seis sin caché, las escanea y corre la prueba de humo, 2 min 44 s. El tiempo de cada corrida se ve en la pestaña Actions.
+- **Terraform baja los providers de AWS y random de `registry.terraform.io` en cada corrida.** Si el registry no responde, `infra` falla aunque el código esté bien, y hay que volver a correrlo.
 - **Newman baja de npm en cada corrida** (agregado con el #19): 148 paquetes, unos 15 s. Si el registry de npm no responde, el paso falla sin reporte aunque la aplicación ande, y hay que volver a correrlo.
 - **Se aceptan las 25 vulnerabilidades de las dependencias de Newman y las 6 del npm de la imagen de Node**, por lo que dice "Pruebas de integración (Newman)". Se revisan a más tardar el 2026-12-31, con cada versión nueva de Newman o de la imagen de Node, y antes si Newman pasa a leer datos que no son nuestros.
 - **Cada corrida de Newman deja un carrito y una orden.** En el CI no importa, porque el stack se baja con `-v`. Contra un ambiente de AWS se acumulan: orders no tiene cómo borrar órdenes. Las de prueba se reconocen por el mail `newman@example.com`.
