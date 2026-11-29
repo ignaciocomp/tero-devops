@@ -137,6 +137,7 @@ Los seis servicios escriben sus logs en JSON por la salida estándar, una línea
 - El SQL de gorm se registra con marcadores en lugar de los valores: `$1$`, `$2$`… con PostgreSQL, y `?` en el modo in-memory.
 - Tampoco aparece ningún secreto del `.env`. La prueba de humo lo comprueba, y comprueba además que un login mal armado no deja su body en los logs.
 - El health check no se registra, porque en la nube lo consulta el balanceador cada pocos segundos.
+- En la nube, la Lambda de alertas escribe el mismo JSON, con `service` = `alertas`, en `/aws/lambda/tero-<ambiente>-alertas`: cada aviso deja las líneas `alarma recibida` y `aviso enviado` (ver [`serverless/alertas`](serverless/alertas/README.md#cómo-leer-sus-logs)).
 
 Para ver solo los errores de todos los servicios:
 
@@ -153,18 +154,21 @@ Cada PR y cada push a `main` corren el workflow [`.github/workflows/ci.yml`](.gi
 | Secretos | Gitleaks sobre todo el historial, con las reglas de `.gitleaks.toml` | encuentra un secreto que no esté en `.gitleaksignore` |
 | SAST y calidad | Semgrep, con los packs del registry y las reglas propias de `.semgrep/` | hay un hallazgo ERROR, o más WARNING/MEDIUM que el umbral |
 | Dependencias | Trivy sobre el repo | hay una vulnerabilidad CRITICAL o HIGH con parche disponible |
+| Lambda de alertas | pytest con botocore Stubber, sobre `serverless/alertas`, en un contenedor de Python fijado por digest. Corre en paralelo y no frena la publicación de las imágenes | falla alguna prueba |
 | Imágenes | Trivy sobre cada una de las seis imágenes, antes de publicarlas | lo mismo, para paquetes del sistema y de cada lenguaje |
 | Prueba de humo | `scripts/smoke-test.sh` con el stack levantado con esas mismas imágenes | falla alguna prueba |
 | Pruebas de integración | Newman con la colección de `tests/newman`, contra el mismo stack | falla una aserción del flujo de compra, o no corre ninguna |
 | Terraform | `terraform fmt`, `validate` y `terraform test` sobre `infra/`, con providers simulados | un archivo sin formato, un error de configuración o una prueba de los tres ambientes que falla |
 
-Cuatro jobs del CI son checks obligatorios en la protección de `main` (issue #16): un PR con alguno en rojo no se puede mergear. El de Terraform todavía no lo es. Cuáles son, y por qué no se exige que la rama esté al día con `main`, está en el [ADR 0002](docs/adr/0002-estrategia-de-ramas.md).
+Los gates del CI son checks obligatorios en la protección de `main` (issue #16): un PR con alguno en rojo no se puede mergear. Cuáles son, y por qué no se exige que la rama esté al día con `main`, está en el [ADR 0002](docs/adr/0002-estrategia-de-ramas.md).
 
-Solo en un push a `main`, y si pasó todo lo anterior, las seis imágenes se publican en GHCR como `ghcr.io/ignaciocomp/tero-<servicio>:<SHA del commit>`. Así se sabe exactamente qué código corre cada imagen. El resultado de cada gate aparece en el resumen de la corrida, en la pestaña Actions. Los hallazgos, lo que se corrigió y las excepciones están en el [informe de seguridad](docs/informes/seguridad.md) y en el [informe de análisis estático](docs/informes/analisis-estatico.md).
+Solo en un push a `main`, y si pasaron los gates de seguridad y de imágenes, las seis imágenes se publican en GHCR como `ghcr.io/ignaciocomp/tero-<servicio>:<SHA del commit>`. Así se sabe exactamente qué código corre cada imagen. El resultado de cada gate aparece en el resumen de la corrida, en la pestaña Actions. Los hallazgos, lo que se corrigió y las excepciones están en el [informe de seguridad](docs/informes/seguridad.md) y en el [informe de análisis estático](docs/informes/analisis-estatico.md).
 
 ## Infraestructura
 
 Los tres ambientes (Dev, Test y Prod) se definen con Terraform en [`infra/`](infra/README.md): ECS Fargate detrás de un ALB, RDS PostgreSQL, ElastiCache Redis y los secretos en Secrets Manager. Cada ambiente tiene su `.tfvars` y su estado en S3. Corren en el AWS Academy Learner Lab: la decisión y sus consecuencias están en el [ADR 0005](docs/adr/0005-learner-lab-e-infraestructura.md).
+
+Cada ambiente tiene además dos alarmas, con su runbook en [`docs/runbooks/`](docs/runbooks/), un dashboard de CloudWatch y un componente serverless: la **Lambda de alertas** ([`serverless/alertas`](serverless/alertas/README.md)). Su propósito es de observabilidad. Recibe por SNS cada cambio de estado de una alarma y manda por mail un aviso con lo que el mail de CloudWatch no trae: qué SHA corre y desde cuándo, cómo está cada servicio en ECS, qué tareas se detuvieron y los últimos errores de sus logs, con los links al runbook, al dashboard y a Logs Insights. Si la Lambda falla, el aviso llega crudo y dos alarmas de respaldo avisan sin pasar por ella. La decisión está en el [ADR 0006](docs/adr/0006-lambda-de-alertas.md).
 
 ---
 
@@ -325,12 +329,15 @@ tero-devops/
 ├── pg_hba.conf         # Acceso a PostgreSQL en compose: por la red, solo con TLS
 ├── docs/
 │   ├── adr/            # Decisiones de arquitectura (ADR)
-│   └── informes/       # Informes de seguridad y de análisis estático
+│   ├── informes/       # Informes de seguridad y de análisis estático
+│   └── runbooks/       # Qué hacer con cada alarma
 ├── infra/              # Terraform: Dev, Test y Prod en AWS (ver infra/README.md)
 │   ├── envs/           # Un .tfvars por ambiente
 │   ├── backends/       # Estado en S3, uno por ambiente
 │   ├── modules/        # network, ecs-service y data
 │   └── tests/          # terraform test, con providers simulados
+├── serverless/
+│   └── alertas/        # Lambda de alertas: el handler y sus pruebas (ver serverless/alertas/README.md)
 ├── scripts/
 │   └── smoke-test.sh   # Prueba de humo del stack
 ├── tests/

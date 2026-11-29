@@ -36,6 +36,8 @@ __pycache__/
 infra/alarmas.auto.tfvars
 # Planes guardados con -out: llevan los valores del plan
 *.tfplan
+# El zip de la Lambda de alertas: Terraform lo arma en cada plan (data.archive_file en alertas.tf)
+infra/.build/
 
 # Sistema operativo y editores
 .DS_Store
