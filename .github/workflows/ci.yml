@@ -4,7 +4,8 @@
 #
 # Orden: secretos, sast y dependencias corren en paralelo. Si pasan los tres, imagenes construye,
 # escanea y prueba las imágenes. Solo en push a main, publicar sube a GHCR exactamente los tar
-# que imagenes escaneó y probó. resumen junta el resultado de cada gate.
+# que imagenes escaneó y probó. infra prueba el Terraform en paralelo con todo lo anterior.
+# resumen junta el resultado de cada gate.
 name: CI
 
 on:
@@ -33,6 +34,8 @@ env:
   GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
   SEMGREP_IMAGE: semgrep/semgrep:1.186.0@sha256:6e1b04340e60e910fbb4ddbf3c857ab0918f064417ad5ac530014ccb3cf8c8f1
   TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+  # La misma versión con la que se escribió y se aplicó infra/ (ver infra/README.md)
+  TERRAFORM_IMAGE: hashicorp/terraform:1.16.6@sha256:bfffc1ded5fbf0a17beaaf22eb4793980abdb19d0761ff6a3a0efb2ab4d9b316
   # Newman corre con npx sobre la imagen oficial de Node: la imagen postman/newman quedó en la
   # 6.1.3, sobre Node 16, que no tiene soporte desde 2023 (ver el ADR 0003). La versión de Newman
   # va fija, y sus dependencias también: npm instala solo versiones publicadas antes de
@@ -203,6 +206,50 @@ jobs:
             cat "$RUNNER_TEMP/trivy-fs-informe.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  infra:
+    name: Terraform (fmt, validate y pruebas)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: fmt, validate y terraform test en Dev, Test y Prod
+        run: |
+          # Sin credenciales de AWS: init sin backend y terraform test con providers simulados.
+          # infra/ se monta con escritura porque init deja ahí .terraform/ con los providers.
+          # -lockfile=readonly: los providers tienen que coincidir con los hashes de
+          # .terraform.lock.hcl, y si falta uno, init falla en lugar de agregarlo.
+          tf() {
+            docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e TF_IN_AUTOMATION=1 \
+              -v "$GITHUB_WORKSPACE/infra:/infra" -w /infra "$TERRAFORM_IMAGE" "$@"
+          }
+          fallo=0
+          # Corre un paso, lo agrupa en el log y anota el resultado. Sigue aunque falle, así el
+          # resumen muestra todos los ambientes y no solo el primero que falla.
+          paso() {
+            local nombre="$1"
+            shift
+            echo "::group::terraform $*"
+            if tf "$@"; then resultado="pasó"; else resultado="**falló**"; fallo=1; fi
+            echo "::endgroup::"
+            echo "| $nombre | $resultado |" >> "$GITHUB_STEP_SUMMARY"
+          }
+          {
+            echo "## Terraform (infra/)"
+            echo "| Paso | Resultado |"
+            echo "|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          paso "init, sin backend y con el lock file" init -backend=false -input=false -lockfile=readonly -no-color
+          if [ "$fallo" -ne 0 ]; then exit 1; fi
+          paso "fmt -check" fmt -check -recursive -diff -no-color
+          paso "validate" validate -no-color
+          for ambiente in dev test prod; do
+            paso "test con envs/$ambiente.tfvars" test -no-color -var-file="envs/$ambiente.tfvars"
+          done
+          exit "$fallo"
 
   imagenes:
     name: Imágenes (build, escaneo, prueba de humo y Newman)
@@ -515,7 +562,7 @@ jobs:
 
   resumen:
     name: Resumen
-    needs: [secretos, sast, dependencias, imagenes, publicar]
+    needs: [secretos, sast, dependencias, infra, imagenes, publicar]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -526,6 +573,7 @@ jobs:
           SECRETOS: ${{ needs.secretos.result }}
           SAST: ${{ needs.sast.result }}
           DEPENDENCIAS: ${{ needs.dependencias.result }}
+          INFRA: ${{ needs.infra.result }}
           IMAGENES: ${{ needs.imagenes.result }}
           PUBLICAR: ${{ needs.publicar.result }}
           PUBLICADAS: ${{ needs.publicar.outputs.publicadas }}
@@ -553,6 +601,7 @@ jobs:
             echo "| Secretos (Gitleaks, todo el historial) | $(estado "$SECRETOS") |"
             echo "| SAST y quality gate (Semgrep) | $(estado "$SAST") |"
             echo "| Dependencias (Trivy fs) | $(estado "$DEPENDENCIAS") |"
+            echo "| Terraform: fmt, validate y pruebas | $(estado "$INFRA") |"
             echo "| Imágenes: escaneo, prueba de humo y Newman | $(estado "$IMAGENES") |"
             echo "| Publicación en GHCR | $publicacion |"
             if [ -n "$PUBLICADAS" ]; then
