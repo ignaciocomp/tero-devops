@@ -103,13 +103,15 @@ Estos problemas no los detecta ninguna de las herramientas, pero aparecieron al 
 
 Riesgos aceptados por el #18, con su justificación en el [ADR 0004](../adr/0004-tls-y-credenciales-hacia-los-datos.md): las conexiones a la base usan `sslmode=require`, que cifra pero no verifica el certificado del servidor (se revisa antes de desplegar Prod, y a más tardar el 2026-12-31), y en local y en el CI la base usa el certificado de prueba de la imagen `postgres:16`, cuya clave es pública.
 
+Riesgos aceptados por el #19, con su justificación en el [ADR 0003](../adr/0003-ci-y-quality-gates.md#pruebas-de-integración-newman): Newman, que corre las pruebas de integración en el CI, trae en sus dependencias 25 vulnerabilidades CRITICAL o HIGH con parche (`handlebars`, `node-forge`, `lodash`, `flatted`, `underscore` y `@faker-js/faker`), que fijan con versión exacta los paquetes de Postman, y la imagen `node:24.22.3-alpine` en la que corre suma 6 HIGH del npm que trae adentro (`brace-expansion` y `undici`). No llegan a ninguna imagen de Tero: Newman corre solo en el CI y en las máquinas del equipo, contra nuestro stack. Se revisan a más tardar el 2026-12-31, y antes si sale una versión nueva de Newman o de la imagen de Node 24.
+
 ## Recomendaciones
 
 1. Hacer obligatorios los checks del CI en la protección de `main` (issue #16), para que ningún merge saltee los gates.
 2. Corregir los hallazgos de la revisión manual antes de desplegar en la nube: usuarios por servicio, TLS hacia la base, Redis con autenticación y los endpoints de diagnóstico fuera del alcance público. El #18 resolvió TLS hacia la base, la contraseña de Redis del lado de la app y `/topology`, y el #44, el ElastiCache con AUTH y TLS. Faltan los usuarios por servicio, `/chaos/*` y los mensajes del driver en los errores de catalog y orders.
 3. Agregar un lockfile para carts (por ejemplo `pip-compile --generate-hashes`), así el escaneo del repo también ve las dependencias transitivas. Hoy solo se ven en la imagen.
 4. Sumar Dependabot (acciones, módulos de Go, npm y pip) para recibir PRs de actualización antes de que el gate frene el pipeline.
-5. Revisar la tabla de vulnerabilidades sin parche antes del 2026-12-31. Si antes sale un parche, el gate lo avisa solo.
+5. Revisar la tabla de vulnerabilidades sin parche antes del 2026-12-31. Si antes sale un parche, el gate lo avisa solo. Las de Newman, en cambio, no las ve ningún gate: se vuelven a medir a mano, con los comandos de la evidencia del ADR 0003.
 
 ## Cómo repetirlo
 

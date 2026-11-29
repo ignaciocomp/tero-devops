@@ -101,6 +101,12 @@ docker compose logs -f <servicio>
 bash scripts/smoke-test.sh
 ```
 
+## Pruebas de integración (Newman)
+
+La colección [`tests/newman/tero.postman_collection.json`](tests/newman/tero.postman_collection.json) hace una compra completa a través de la UI: lista el catálogo, agrega el primer producto al carrito, carga el checkout con lo que devolvió el carrito, confirma la compra y busca la orden en orders. Los seis requests recorren cinco tramos (ui → catalog → base, ui → carts → base, ui → checkout → Redis, checkout → orders → base y ui → orders → base), con aserciones sobre el código y sobre el cuerpo. La prueba de humo mira que cada servicio responda; esta, que los datos pasen bien de un servicio al otro.
+
+Corre en el CI después de la prueba de humo, contra el mismo stack, y una aserción fallida frena el pipeline. En local se corre con el stack levantado y el mismo comando que usa el CI, y también se puede correr contra un ambiente de AWS. Los comandos, qué prueba cada request y cómo se ve una falla están en [tests/newman/README.md](tests/newman/README.md).
+
 ## Logs
 
 Los seis servicios escriben sus logs en JSON por la salida estándar, una línea por evento y con los mismos campos, así en CloudWatch Logs Insights se puede filtrar por campo sin importar el lenguaje del servicio.
@@ -149,6 +155,7 @@ Cada PR y cada push a `main` corren el workflow [`.github/workflows/ci.yml`](.gi
 | Dependencias | Trivy sobre el repo | hay una vulnerabilidad CRITICAL o HIGH con parche disponible |
 | Imágenes | Trivy sobre cada una de las seis imágenes, antes de publicarlas | lo mismo, para paquetes del sistema y de cada lenguaje |
 | Prueba de humo | `scripts/smoke-test.sh` con el stack levantado con esas mismas imágenes | falla alguna prueba |
+| Pruebas de integración | Newman con la colección de `tests/newman`, contra el mismo stack | falla una aserción del flujo de compra, o no corre ninguna |
 
 Por ahora el pipeline avisa pero no impide el merge: eso empieza cuando sus checks sean obligatorios en la protección de `main` (issue #16).
 
@@ -325,6 +332,8 @@ tero-devops/
 │   └── tests/          # terraform test, con providers simulados
 ├── scripts/
 │   └── smoke-test.sh   # Prueba de humo del stack
+├── tests/
+│   └── newman/         # Pruebas de integración: la colección de Postman que corre Newman
 └── src/
     ├── catalog/        # Go - Catálogo de productos
     ├── cart/           # Python - Carrito de compras (servicio carts)
