@@ -47,7 +47,7 @@ Si vuelve a pasar en cada tarea nueva, el servicio entra en un ciclo de reinicio
 
 | Lo que ves | Qué hacer |
 |---|---|
-| Empezó con un despliegue | Volver al SHA anterior: `terraform apply -var-file=envs/<ambiente>.tfvars -var="image_tag=<SHA anterior>"`. Después, abrir un issue para buscar la causa |
+| Empezó con un despliegue | Volver al SHA anterior, con el runbook [Volver a una versión anterior](volver-a-una-version-anterior.md): plan, revisarlo y aplicar. Después, abrir un issue para buscar la causa |
 | Sube de a poco, sin despliegue reciente (leak) | Ganar tiempo con tareas nuevas: `aws ecs update-service --cluster tero-<ambiente> --service <servicio> --force-new-deployment`. Abrir un issue para buscar la causa en el código |
 | Pico de tráfico, o la reserva quedó chica | Subir `memory` (o `desired_count`) del servicio en `envs/<ambiente>.tfvars`, por PR, y aplicar. Las combinaciones válidas de Fargate son, por ejemplo, 256 de CPU con 512, 1024 o 2048 de memoria |
 

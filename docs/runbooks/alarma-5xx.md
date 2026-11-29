@@ -50,7 +50,7 @@ Los clientes ven errores en la tienda: no cargan los productos, el carrito o el 
 
 | Lo que ves | Causa probable | Qué hacer |
 |---|---|---|
-| Empezó con un despliegue y los logs muestran errores nuevos | Un cambio en la aplicación | Volver al SHA anterior: `terraform apply -var-file=envs/<ambiente>.tfvars -var="image_tag=<SHA anterior>"` (ver el README de `infra/`). Después, abrir un issue con los logs |
+| Empezó con un despliegue y los logs muestran errores nuevos | Un cambio en la aplicación | Volver al SHA anterior, con el runbook [Volver a una versión anterior](volver-a-una-version-anterior.md): plan, revisarlo y aplicar. Después, abrir un issue con los logs |
 | Requests de ui con 503 hacia un servicio (o `proxy error`), y ese servicio con 0 tareas corriendo | Las tareas no arrancan o se caen | Leer los eventos del paso 4 y los logs del servicio. Si es memoria, ver el [runbook de memoria](alarma-memoria.md) |
 | Errores de la base en catalog, carts, orders o admin (`connection refused`, `password authentication failed`) | La base se reinicia o está caída, o la clave cambió sin redesplegar | Mirar la base en el dashboard y en la consola de RDS. Si se rotó la clave, aplicar de nuevo para que se redespliegue (README, "Rotar una clave"). Los servicios se reconectan solos cuando la base vuelve |
 | Errores de Redis en checkout | Redis caído o la clave cambió | Lo mismo, con ElastiCache y `redis_password_version` |

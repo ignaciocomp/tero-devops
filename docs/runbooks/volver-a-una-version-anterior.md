@@ -10,47 +10,86 @@ Un despliegue nuevo rompió algo y la versión anterior andaba. Por ejemplo:
 
 Si el problema no empezó con un despliegue, este runbook no lo arregla: volvé al runbook de la alarma.
 
-**Tiempo:** unos 5 minutos, más lo que tarda ECS en cambiar las tareas (uno o dos minutos por servicio).
+**Límites:** vuelve el código, no los datos. catalog y orders migran la base al arrancar, así que si el SHA nuevo cambió el esquema, el anterior arranca sobre el esquema nuevo. Y vuelve las imágenes, no la infra: el `infra/` es el de tu copia de trabajo (ver "Antes de empezar").
+
+**Tiempo:** unos 5 minutos, más lo que tarda ECS en cambiar las tareas: los seis servicios se despliegan a la vez, en unos minutos. Si Dev está pausado, suma unos 10 minutos para arrancar la base.
 
 ## Qué es "una versión" acá
 
 Cada imagen se publica con el SHA completo del commit de `main` (ADR 0003), y los seis servicios de un ambiente corren el mismo SHA: la variable `image_tag` de Terraform. Volver atrás es **aplicar con el SHA anterior**. No se reconstruye nada ni se toca el estado de Terraform.
 
+## Antes de empezar
+
+Los comandos van en Git Bash. En PowerShell 5.1, los argumentos con punto sin comillas (`-var-file=envs/dev.tfvars`) se parten en dos: por eso acá van siempre entre comillas, que anda igual en los dos.
+
+1. **El código de `main`, al día:** el plan aplica el `infra/` que haya en la copia de trabajo. Desde una rama vieja podría borrar lo que se agregó después, por ejemplo la Lambda de alertas.
+
+   ```bash
+   git switch main && git pull --ff-only && git status   # tiene que decir "nothing to commit"
+   ```
+
+2. **Las credenciales de una sesión del lab de Nacho**, donde están el estado y los ambientes (README de `infra/`, "Credenciales").
+3. **`infra/alarmas.auto.tfvars`** con los mails de las alarmas (README de `infra/`, "Quién recibe los avisos"). Sin ese archivo, el plan borra las suscripciones.
+4. **El `init` del ambiente**, en una terminal nueva:
+
+   ```bash
+   cd infra   # desde la raíz del repo
+   export TF_STATE_BUCKET="tero-tfstate-$(aws sts get-caller-identity --query Account --output text | tr -d '\r')"
+   terraform init -reconfigure "-backend-config=backends/<ambiente>.s3.tfbackend" "-backend-config=bucket=$TF_STATE_BUCKET"
+   terraform output -raw cluster_name   # tiene que decir tero-<ambiente>
+   ```
+
+5. **Si es Dev y está pausado** (los servicios en 0 y la base parada, ver el README de `infra/`, "Qué queda prendido"), arrancar la base primero. Con la base parada, los servicios no arrancan, el circuit breaker corta y el apply falla, aunque la imagen ande:
+
+   ```bash
+   aws rds start-db-instance --db-instance-identifier tero-dev
+   aws rds wait db-instance-available --db-instance-identifier tero-dev
+   ```
+
 ## Primeros minutos: qué SHA está y cuál estaba
 
-Desde `infra/`, con las credenciales del lab y el `init` del ambiente (README de `infra/`, "Elegir el ambiente y planificar"):
+Qué corre ahora, en cada servicio, sale de ECS:
 
 ```bash
-terraform output -raw image_tag        # el SHA desplegado ahora
+aws ecs describe-task-definition --task-definition "tero-<ambiente>-ui" \
+  --query 'taskDefinition.containerDefinitions[0].image' --output text
 ```
 
-El anterior sale de alguna de estas tres:
+`terraform output -raw image_tag` es **el SHA del último apply**, aunque haya fallado: no prueba que sea el que corre.
 
-1. **El aviso de la alarma**, si viene de la Lambda de alertas: trae el SHA de cada servicio y desde cuándo corre.
-2. **El resumen de la corrida del CD**: dice "SHA anterior" y "SHA nuevo" de cada ambiente.
-3. **El historial de `main`:** `git log --first-parent --oneline origin/main`. El anterior es el merge de antes del que se desplegó, siempre que su CI haya pasado (pestaña Actions, workflow CI, push a `main`).
+El SHA al que volver sale de alguna de estas, en este orden:
+
+1. **El resumen de la última corrida del CD que pasó** en ese ambiente (pestaña Actions, workflow CD): trae el SHA completo y además prueba que Newman pasó con él.
+2. **La revisión anterior de la task definition** en ECS: `aws ecs describe-task-definition --task-definition "tero-<ambiente>-ui:<revisión anterior>"`, con la misma consulta de arriba.
+3. **El historial de `main`:** `git log --first-parent --format='%H %s' origin/main`. Como el CD se dispara a mano, el merge anterior no es necesariamente el que estaba desplegado. Para completar un SHA corto: `git rev-parse <corto>`.
+
+El aviso de la Lambda de alertas sirve para saber qué corre y desde cuándo (trae el SHA que rompió, recortado a 7 caracteres), no cuál estaba antes. Terraform y el CD piden el SHA completo, de 40 caracteres.
 
 Antes de volver, confirmá que el anterior **está en GHCR** (el CI lo publicó) y que **andaba**: si el problema ya estaba antes, volver no lo arregla.
 
 ```bash
-docker manifest inspect ghcr.io/ignaciocomp/tero-ui:<SHA anterior> > /dev/null && echo publicada
+for s in ui catalog carts checkout orders admin; do
+  docker manifest inspect "ghcr.io/ignaciocomp/tero-$s:<SHA anterior>" > /dev/null && echo "$s publicada"
+done
 ```
 
 ## Qué hacer
 
 ### Con el CD
 
-Si el gate de Newman falló durante una corrida del CD, el CD ya volvió al SHA anterior solo: el resumen de la corrida lo dice ("Rollback a ... hecho, y Newman pasa"). No hay nada más que hacer, salvo buscar la causa.
+Si el apply o Newman fallaron durante una corrida del CD y el ambiente ya tenía otro SHA, el CD ya volvió solo: el resumen de la corrida lo dice ("Rollback a ... hecho, y Newman pasa"). No hay nada más que hacer, salvo buscar la causa. En Test y Prod, que se crean de cero en cada corrida, no hay rollback: el job falla y el ambiente se destruye.
 
-Para volver a mano con el CD: Actions > CD > Run workflow, con el SHA anterior y `hasta = dev` (o el ambiente que corresponda). Pasa por la misma verificación y el mismo gate que un despliegue nuevo.
+Para volver a mano con el CD (Actions > CD > Run workflow), con el SHA anterior. Necesita los secrets de una sesión vigente, que carga Nacho (README, "Entrega continua (CD)"):
+
+- **Dev:** `hasta = dev` y `pausar_dev` **desmarcado**. Con la entrada por defecto, Dev queda pausado al terminar y no se puede verificar.
+- **Test y Prod:** a mano, con Terraform (abajo). Con el CD, la corrida pasa por Dev y recrea Test de cero, y si no va con `mantener_prod` (y `mantener_test`), destruye Prod al final. Tarda bastante más que este runbook.
 
 ### A mano, con Terraform
 
-Sirve en cualquier ambiente, también si el CD no está disponible:
+Sirve en cualquier ambiente, también si el CD no está disponible. Desde `infra/`, con lo de "Antes de empezar":
 
 ```bash
-cd infra
-terraform plan -var-file=envs/<ambiente>.tfvars -var="image_tag=<SHA anterior>" -out=rollback.tfplan
+terraform plan "-var-file=envs/<ambiente>.tfvars" "-var=image_tag=<SHA anterior>" "-out=rollback.tfplan"
 ```
 
 **Leé el plan antes de aplicar** (ver [cómo interpretar un terraform plan](interpretar-terraform-plan.md)). Para un rollback tiene que decir:
@@ -58,27 +97,31 @@ terraform plan -var-file=envs/<ambiente>.tfvars -var="image_tag=<SHA anterior>" 
 - `tero-<ambiente>` en los recursos: si no, el `init` es de otro ambiente.
 - Las seis task definitions **reemplazadas** (`-/+`): cada una pasa a una revisión nueva con la imagen del SHA anterior.
 - Los seis servicios **actualizados en el lugar** (`~`), con la task definition nueva.
+- `Plan: 6 to add, 6 to change, 6 to destroy.` y, abajo, `Changes to Outputs:` con `~ image_tag`.
 - **Nada más.** Si aparece la base, Redis, un secreto o el ALB, no es un rollback: frená y averiguá por qué.
+- Si aparecen las suscripciones por mail (`aws_sns_topic_subscription.email[...]`) en `-` o en `+`, es por `alarmas.auto.tfvars`, no por el rollback: frená y conseguí el archivo antes de aplicar.
 
 ```bash
 terraform apply rollback.tfplan
 ```
 
-El apply espera a que los seis servicios terminen de desplegar (`wait_for_steady_state`). Si las tareas del SHA anterior tampoco arrancan, ECS corta y el apply falla: el problema no es la imagen.
+El apply espera a que los seis servicios terminen de desplegar (`wait_for_steady_state`). Si las tareas del SHA anterior tampoco arrancan, ECS corta y el apply falla. Antes de concluir que el problema no es la imagen, confirmá que la base esté `available` (paso 5 de "Antes de empezar").
+
+En Prod, el despliegue levanta tareas nuevas antes de bajar las viejas: con Dev prendido, ese pico puede pasarse de la cuota de 6 vCPU de Fargate (ADR 0005). Si pasa, pausar Dev antes.
 
 ## Verificar
 
-1. `terraform output -raw image_tag` dice el SHA anterior.
-2. Los servicios tienen las tareas que pide el `.tfvars`, corriendo:
+1. Los servicios corren la imagen del SHA anterior (la consulta de "Primeros minutos") y tienen las tareas que pide el `.tfvars`:
 
    ```bash
-   aws ecs describe-services --cluster tero-<ambiente> \
+   aws ecs describe-services --cluster "tero-<ambiente>" \
      --services ui catalog carts checkout orders admin \
      --query 'services[].[serviceName, runningCount, desiredCount, deployments[0].rolloutState]' --output table
    ```
 
-3. Newman pasa contra la tienda (README de `tests/newman`, "Contra un ambiente de AWS").
-4. La alarma que sonó vuelve a OK en unos minutos.
+2. Newman pasa contra la tienda, desde la raíz del repo (README de `tests/newman`, "Contra un ambiente de AWS").
+3. La alarma que sonó vuelve a OK en unos minutos.
+4. **Si es Dev**, pausarlo al terminar, desde la raíz del repo: `bash scripts/cd/pausar.sh`.
 
 ## Qué no hacer
 
@@ -90,11 +133,11 @@ El apply espera a que los seis servicios terminen de desplegar (`wait_for_steady
 ## Después
 
 - Abrir un issue con el SHA que falló, el síntoma y los logs, para corregirlo con un PR. El próximo despliegue de `main` lleva la corrección.
-- Si se desplegó a mano, avisar al equipo: el próximo CD va a mostrar el SHA anterior como "SHA anterior".
+- Si se desplegó a mano, avisar al equipo: la próxima corrida del CD va a mostrar este SHA como "SHA del último apply".
 
 ## Cómo probarlo
 
-En Dev, con dos SHAs publicados:
+En Dev, prendido y con dos SHAs publicados:
 
-- **Con el CD:** correrlo con el SHA nuevo y `probar_rollback`. El gate falla a propósito y el CD vuelve solo al anterior (ADR 0007).
+- **Con el CD:** una corrida con `probar_rollback` y un SHA distinto del que tiene Dev. El gate falla a propósito y el CD vuelve solo al que estaba (ADR 0007). Si justo antes corrió otra que pausó Dev, el CD espera a que la base termine de pararse y la arranca: conviene correr la anterior con `pausar_dev` desmarcado.
 - **A mano:** desplegar el SHA nuevo, después seguir "A mano, con Terraform" con el anterior, y verificar.
