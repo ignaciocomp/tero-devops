@@ -102,8 +102,8 @@ En PowerShell:
 docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -e PIP_ONLY_BINARY=:all: -v "${PWD}:/src:ro" -w /src python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 sh -c 'pip install -q --user --require-hashes --root-user-action=ignore -r tests/requirements.txt && python -m pytest -q'
 ```
 
-- `tests/requirements.txt` fija boto3 y botocore en 1.43.127, las versiones del runtime `python3.13` al 2026-11-28, y pytest con sus dependencias, todo con hash. Así, una prueba falla si el código usa algo que el runtime no conoce. Las mismas 41 pruebas pasan también en `public.ecr.aws/lambda/python:3.13`, con el boto3 del runtime.
-- `tests/eventos/` tiene los mensajes de CloudWatch que usan las pruebas, con la cuenta `123456789012`. Salen del esquema documentado, porque las alarmas todavía no se aplicaron en Dev: hay que reemplazarlos por los reales que registra la línea `alarma recibida` (ver "Cómo leer sus logs"), sin la cuenta ni ARNs de suscripción.
+- `tests/requirements.txt` fija boto3 y botocore en 1.43.127, las versiones de la imagen `public.ecr.aws/lambda/python:3.13` al 2026-11-28, y pytest con sus dependencias, todo con hash. Las pruebas pasan también en esa imagen, con su boto3. Pero el runtime que corre en AWS puede traer un botocore anterior: en Dev, el 2026-11-30, `FilterLogEvents` rechazó `startFromHead`, que botocore conoce desde junio de 2026. Por eso la función repite la búsqueda sin ese parámetro si el SDK no lo conoce, y una prueba cubre ese caso.
+- `tests/eventos/` tiene los mensajes de CloudWatch que usan las pruebas, con la cuenta `123456789012`. Salen del esquema documentado, porque se escribieron antes de que las alarmas se aplicaran en Dev, el 2026-11-30: hay que reemplazarlos por los reales que registra la línea `alarma recibida` (ver "Cómo leer sus logs"), sin la cuenta ni ARNs de suscripción.
 - En el CI corren en el job `Lambda de alertas (pytest)`, con el mismo comando, el usuario del runner y el código de solo lectura.
 
 ## Cómo se despliega
@@ -111,12 +111,12 @@ docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -e PIP_ONLY_BINARY=:all: -v "${PWD}
 Con el `apply` de `infra/`, como el resto del ambiente: no hay paso de build. Terraform arma el zip en el plan (`data "archive_file"`), con este único archivo, en `infra/.build/alertas.zip`. Lo que hay que saber:
 
 - **El código va en LF** (`.gitattributes`), y el zip, con modo de archivo fijo: da el mismo hash en Windows y en Linux. Un `apply` desde otra máquina no redespliega la función si el código no cambió.
-- **El plan y el apply van en la misma máquina:** el apply de un plan guardado necesita el zip que armó el plan. El CD (#26) tiene que planear y aplicar en el mismo job, o pasar `infra/.build/` junto con el plan.
+- **El plan y el apply van en la misma máquina:** el apply de un plan guardado necesita el zip que armó el plan. Por eso el CD (#26) planea y aplica en el mismo job ([ADR 0007](../../docs/adr/0007-cd.md)).
 - **En el primer apply, cada mail tiene que confirmar de nuevo**, porque las suscripciones pasan del tópico de alarmas al de avisos. Hasta que alguien confirma, no llega ningún aviso.
 
 ## Antes del primer apply
 
-En el Learner Lab, la función corre con `LabRole`, y Terraform aplica con `voclabs`. El simulador de IAM ya probó lo básico (ver el ADR 0006). Falta esto, con una sesión del lab, en Git Bash:
+En el Learner Lab, la función corre con `LabRole`, y Terraform aplica con `voclabs`. El simulador de IAM probó lo básico (ver el ADR 0006), y esto es lo que faltaba simular. El primer apply en Dev, el 2026-11-30 (46466863506), anduvo sin que el lab negara nada, pero no usó el interruptor (`Put`/`DeleteFunctionConcurrency`) ni lo que lee la función con `LabRole`: para eso siguen sirviendo los pasos 1 y 3. Con una sesión del lab, en Git Bash:
 
 ```bash
 export AWS_DEFAULT_REGION=us-east-1 MSYS_NO_PATHCONV=1

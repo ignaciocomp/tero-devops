@@ -64,4 +64,4 @@ Dos alarmas de la aplicación, cada una con su runbook en `docs/runbooks/` y el 
 - **Los mails hay que confirmarlos cada vez que se recrea Test o Prod**, porque el tópico es otro. Hasta que alguien confirma, las alarmas de ese ambiente no avisan. Antes de la defensa hay que confirmar la de Prod.
 - **Los mails aparecen en el plan**, porque son la clave de cada suscripción. En el CD, cuyo log es público, se enmascaran uno por uno (ADR 0007).
 - **Con poco tráfico, la alarma de 5xx no se dispara**, por el mínimo de 20 requests por minuto. En Dev, para probarla, hay que generar tráfico (runbook de 5xx).
-- **El dashboard y las alarmas, sin aplicar todavía en AWS.** Dev se levantó antes del #46: tiene los logs JSON en CloudWatch, pero no el dashboard ni las alarmas, que se van a aplicar con la primera corrida del CD (ADR 0007). Lo pendiente de la Lambda de alertas está en el ADR 0006.
+- **El dashboard y las alarmas se aplicaron en Dev el 2026-11-30**, con la primera corrida del CD (46466863506, ADR 0007). Hasta entonces, Dev tenía los logs JSON en CloudWatch, pero no el dashboard ni las alarmas. Lo pendiente de la Lambda de alertas está en el ADR 0006.

@@ -85,7 +85,7 @@ Si el plan de un despliegue muestra más que eso, alguien cambió algo a mano en
 
 ## Cómo probarlo
 
-**Pendiente:** todavía no se probó en Dev.
+**Visto con el CD, el 2026-11-30:** desplegar otro SHA en Dev dio `Plan: 6 to add, 6 to change, 6 to destroy.` (46468389939 y 46469940431). En 46469940431, el primer apply de Test y de Prod fue todo en `+` (96 y 100 recursos), y apagar la protección de Prod dejó la base y el ALB en `~` (`Plan: 0 to add, 2 to change, 0 to destroy.`). **Pendiente:** los pasos 1 y 3, a mano.
 
 En Dev, **prendido** (pausado, el plan trae además los `desired_count`):
 

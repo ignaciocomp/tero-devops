@@ -59,7 +59,7 @@ El umbral de WARNING es un **trinquete**: arranca en la cantidad medida hoy y so
 
 ### Cómo interpretamos "bloquear CRITICAL o HIGH"
 
-La letra pide bloquear las vulnerabilidades CRITICAL y HIGH. Bloquear también las que no tienen parche dejaría el pipeline rojo sin nada que hacer: no hay versión a la que subir. Por eso:
+La letra pide un quality gate que bloquee el pipeline ante las vulnerabilidades CRITICAL o HIGH "sin parche disponible". Bloquear las que no tienen parche dejaría el pipeline rojo sin nada que hacer: no hay versión a la que subir. Por eso bloqueamos las que tienen parche, y las otras se informan:
 
 - **Con parche disponible:** bloquean (`--ignore-unfixed --exit-code 1`). Se resuelven subiendo la dependencia o la imagen base.
 - **Sin parche:** no bloquean, pero se reportan en cada corrida. Un segundo paso de Trivy, sin `--ignore-unfixed` y con `--exit-code 0`, deja la tabla completa en el resumen, para el código y para cada imagen. Se revisan con fecha (ver "Cómo se maneja una excepción").
@@ -72,7 +72,7 @@ Una vulnerabilidad con parche que no se puede aplicar todavía (por ejemplo, por
 Las tres credenciales viejas siguen en el historial público. Reescribir el historial no las "des-publica" (cualquier clon o fork las conserva) y rompería los hashes de los commits que se citan en la documentación, así que la decisión es:
 
 - Rotarlas, cosa que ya se hizo: ninguna sirve hoy.
-- Agregar a `.gitleaks.toml` reglas propias que sí detectan contraseñas escritas en el código y en el compose aunque tengan baja entropía, además de las reglas por defecto (`[extend] useDefault = true`). Son cinco: una clave con `password` o `secret` y valor literal en `docker-compose*.yml` o `.env.example`; un valor por defecto literal en TypeScript/JavaScript (`process.env.X_PASSWORD || 'admin'`); en Go, un default literal en `getenv("X_PASSWORD", "valor")` o en un tag `env:"X_PASSWORD,default=valor"`; y en Python, un default literal en `os.getenv("X_PASSWORD", "valor")` o en `os.environ.get(...)`. Con esas reglas aparecen los 10 hallazgos de `56fd8cb`, y una contraseña nueva escrita en el compose o en el código se detecta.
+- Agregar a `.gitleaks.toml` reglas propias que sí detectan contraseñas escritas en el código y en el compose aunque tengan baja entropía, además de las reglas por defecto (`[extend] useDefault = true`). Son seis: una clave con `password` o `secret` y valor literal en `docker-compose*.yml` o `.env.example`; un `requirepass` o `masterauth` literal de Redis, en el compose o en un `redis*.conf` (desde el 2026-11-28); un valor por defecto literal en TypeScript/JavaScript (`process.env.X_PASSWORD || 'admin'`); en Go, un default literal en `getenv("X_PASSWORD", "valor")` o en un tag `env:"X_PASSWORD,default=valor"`; y en Python, un default literal en `os.getenv("X_PASSWORD", "valor")` o en `os.environ.get(...)`. Con esas reglas aparecen los 10 hallazgos de `56fd8cb`, y una contraseña nueva escrita en el compose o en el código se detecta.
 - Registrar cada hallazgo viejo en `.gitleaksignore` **por fingerprint** (`<commit>:<archivo>:<regla>:<línea>`). Un fingerprint identifica ese hallazgo en ese commit: si la misma contraseña vuelve a aparecer en cualquier otro commit, Gitleaks la detecta y corta el build.
 - `--ignore-gitleaks-allow`: los comentarios `gitleaks:allow` en el código no cuentan, para que todas las excepciones estén en un único archivo revisable.
 
@@ -154,7 +154,7 @@ Todo lo que el pipeline ejecuta tiene versión fija:
 
 ### Otras decisiones del workflow
 
-- `concurrency` por ref. En un PR, un push nuevo cancela la corrida anterior. En `main` no se cancela (`cancel-in-progress` solo en PR): cortar una publicación a mitad dejaría `:main` apuntando a imágenes de commits distintos. Las corridas de `main` quedan en cola.
+- `concurrency` por ref. En un PR, un push nuevo cancela la corrida anterior. En `main` no se cancela la que está corriendo (`cancel-in-progress` solo en PR): cortar una publicación a mitad dejaría `:main` apuntando a imágenes de commits distintos. Pero no hay cola: detrás de la que corre espera una sola, y si llega otro push, la que esperaba se cancela y la reemplaza la nueva. Pasó con el merge del #58: su corrida quedó cancelada, así que ese commit no tiene el CI en verde y el CD no lo despliega.
 - `timeout-minutes` en cada job, para que un paso colgado no consuma horas.
 - `persist-credentials: false` en cada checkout: el token no queda guardado en `.git/config` mientras corren las herramientas.
 - `--metrics=off` en Semgrep: el escaneo no manda datos de uso del repositorio.
