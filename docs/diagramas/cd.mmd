@@ -1,0 +1,32 @@
+%% CD de Tero. Fuente editable: se exporta con mermaid-cli (ver docs/diagramas/README.md).
+%% Coincide con .github/workflows/cd.yml y scripts/cd/ (ADR 0007).
+flowchart TB
+  disparo(["A mano, con un<br/>SHA de main"])
+  verificar["Verificar<br/>CI en verde e<br/>imágenes en GHCR"]
+
+  subgraph dev["Dev"]
+    devapply["Arranca la base,<br/>plan + apply, Newman"]
+    pausar["Se pausa"]
+  end
+
+  subgraph test["Test"]
+    testapply["Se crea,<br/>plan + apply, Newman"]
+    destruirT["Se destruye"]
+  end
+
+  aprobacion{"Aprobación"}
+
+  subgraph prod["Prod"]
+    prodapply["Se crea,<br/>plan + apply, Newman"]
+    destruirP["Se destruye"]
+  end
+
+  rollback["Rollback al<br/>SHA anterior"]
+  rojo(["Termina en rojo<br/>y no sigue"])
+
+  disparo --> verificar --> devapply
+  devapply --> pausar
+  devapply -->|pasa| testapply --> destruirT
+  testapply -->|pasa| aprobacion --> prodapply --> destruirP
+  devapply -.->|falla| rollback --> rojo
+  testapply & prodapply -.->|"falla: sin rollback"| rojo

@@ -1,0 +1,11 @@
+%% Ciclo de vida de una rama (ADR 0002). Fuente editable, copia del bloque de ramas.md: si cambia uno, cambia el otro.
+flowchart LR
+  A["git switch -c tipo/descripcion<br/>desde main actualizada"] --> B["Commits<br/>(Conventional Commits)"]
+  B --> C["Push y PR<br/>con la plantilla"]
+  C --> D{"Revisión de la<br/>otra persona"}
+  D -- "comentarios" --> E["Respuestas y<br/>commits nuevos"]
+  E --> D
+  D -- "aprobado, CI en verde y<br/>conversaciones resueltas" --> F["Create a merge commit"]
+  F --> G["Delete branch"]
+  F --> H["CI de main: imágenes<br/>con tag = SHA"]
+  H --> I["Se promueve el mismo SHA:<br/>Dev, Test, Prod"]

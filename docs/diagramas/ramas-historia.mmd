@@ -1,0 +1,21 @@
+%% Historia real de main (ADR 0002). Fuente editable, copia del bloque de ramas.md: si cambia uno, cambia el otro.
+gitGraph
+  commit id: "56fd8cb inicial"
+  branch fix/credenciales-hardcodeadas
+  checkout fix/credenciales-hardcodeadas
+  commit id: "8a25c88"
+  checkout main
+  merge fix/credenciales-hardcodeadas id: "PR #1"
+  branch build/imagenes-docker
+  checkout build/imagenes-docker
+  commit id: "42ffac2"
+  checkout main
+  merge build/imagenes-docker id: "PR #2"
+  branch fix/exposicion-puertos
+  checkout fix/exposicion-puertos
+  commit id: "78ce8f4"
+  commit id: "4315144 revisión"
+  commit id: "debe715 revisión"
+  commit id: "55875d4 revisión"
+  checkout main
+  merge fix/exposicion-puertos id: "PR #3"

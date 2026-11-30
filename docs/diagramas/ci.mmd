@@ -1,0 +1,31 @@
+%% CI de Tero, con sus etapas de seguridad (en rojo). Fuente editable: se exporta con mermaid-cli
+%% (ver docs/diagramas/README.md). Coincide con .github/workflows/ci.yml (ADR 0003).
+flowchart TB
+  pr(["PR a main, y de nuevo<br/>en el push a main"])
+
+  subgraph frenan["Frenan las imágenes"]
+    secretos["Secretos<br/>Gitleaks, historial"]
+    sast["SAST<br/>Semgrep"]
+    deps["Dependencias<br/>Trivy fs"]
+  end
+
+  subgraph paralelo["En paralelo"]
+    infra["Terraform<br/>fmt, validate, test"]
+    lambda["Lambda<br/>pytest"]
+  end
+
+  build["Build de las<br/>seis imágenes"]
+  trivy["Trivy image<br/>CRITICAL y HIGH"]
+  pruebas["Prueba de humo<br/>y Newman"]
+  publicar["Publicar en GHCR<br/>tag = SHA<br/>solo push a main"]
+  resumen["Resumen"]
+  proteccion{"Protección<br/>de main"}
+  merge(["Merge a main"])
+
+  pr --> frenan & paralelo
+  secretos & sast & deps --> build --> trivy --> pruebas --> publicar --> resumen
+  infra & lambda --> resumen
+  resumen -->|"checks en verde<br/>y 1 aprobación"| proteccion --> merge
+
+  classDef seguridad fill:#fde2e2,stroke:#b42318,color:#1f1f1f
+  class secretos,sast,deps,trivy seguridad

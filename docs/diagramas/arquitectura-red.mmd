@@ -1,0 +1,32 @@
+%% Arquitectura de un ambiente de Tero en AWS (Learner Lab): red, servicios y datos. Fuente
+%% editable: se exporta con mermaid-cli (ver docs/diagramas/README.md). Coincide con infra/.
+flowchart TB
+  usuario(["Usuario"])
+  equipo(["Equipo: admin"])
+  externos["Fuera de la VPC:<br/>GHCR, la imagen por SHA<br/>Secrets Manager, las claves"]
+
+  subgraph vpc["VPC, 2 zonas, us-east-1"]
+    direction TB
+    subgraph pub["Subredes públicas"]
+      alb["ALB público<br/>:80 tienda (ui)<br/>:8081 admin"]
+      nat["NAT Gateway<br/>solo Prod"]
+    end
+
+    subgraph ecs["ECS Fargate"]
+      servicios["ui, admin y checkout: TypeScript<br/>catalog y orders: Go<br/>carts: Python<br/><br/>Dev y Test: subredes públicas<br/>Prod: privadas, salen por el NAT"]
+    end
+
+    subgraph priv["Subredes privadas"]
+      albint["ALB interno<br/>catalog, carts,<br/>orders, checkout"]
+      rds[("RDS PostgreSQL 16<br/>orders, catalogdb, cartdb<br/>TLS. Prod: Multi-AZ")]
+      redis[("ElastiCache Redis<br/>AUTH y TLS")]
+    end
+  end
+
+  usuario -->|HTTP :80| alb
+  equipo -.->|":8081, solo desde<br/>admin_allowed_cidrs<br/>(hoy vacío: nadie)"| alb
+  alb -->|ui y admin| servicios
+  externos -.->|al arrancar cada tarea| servicios
+  servicios <-->|entre servicios| albint
+  servicios -->|"SQL con TLS"| rds
+  servicios -->|"rediss://"| redis

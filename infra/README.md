@@ -8,6 +8,8 @@ Los ambientes corren en el **AWS Academy Learner Lab**. La decisión, lo que se 
 >
 > **El primer apply de un ambiente nuevo va en tres pasos** (ver "Primer apply de un ambiente"): RDS crea solo la base `orders`, y catalog y carts no arrancan sin `catalogdb` y `cartdb`.
 
+Los diagramas de un ambiente (red, servicios y datos, y observabilidad) están en [docs/diagramas](../docs/diagramas/README.md#arquitectura-en-aws).
+
 ## Qué crea cada ambiente
 
 ```text
