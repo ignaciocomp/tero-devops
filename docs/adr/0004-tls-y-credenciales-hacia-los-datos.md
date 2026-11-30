@@ -8,6 +8,13 @@
   - **La rotación ya no limita la vida de una clave robada** por el riesgo de `require`. El ADR 0005 define cada cuánto se rota a mano.
   - **Redis ya tiene AUTH y TLS en la nube:** es un `aws_elasticache_replication_group` con `transit_encryption_enabled` y `auth_token_wo`, y checkout se conecta con `rediss://` y su contraseña.
   - **A la base entran solo catalog, carts, orders y admin** (security group `db_clients`), no los seis servicios. La suplantación del endpoint sigue igual: los controles de red no la evitan, y `require` no verifica el certificado.
+- **Actualización (2026-11-29, la revisión del riesgo de `require` antes de la primera corrida del CD que llega a Prod):** se mantiene `require` en los tres ambientes del Learner Lab. Lo que encontró la revisión:
+  - **`verify-full` frena los caminos que mandan la conexión a otro servidor sin tocar la task definition.** Por ejemplo, redirigir el nombre del endpoint dentro de la VPC (con una zona privada de Route 53, una regla de Resolver, una regla de DNS Firewall que responde con otro nombre o un DHCP options set con otro DNS), o desviar el tráfico hacia una instancia propia con una ruta más específica que la local. Se probó en local, fuera del repo, con las imágenes actuales y un servidor con un certificado de otra CA. Con `require`, los cuatro servicios le mandan la clave. Con `verify-full`, lo rechazan antes de autenticarse.
+  - **El otro camino, cambiar el endpoint en la task definition, no lo frena en ninguna cuenta.** Quien registra la task definition elige también su `sslmode` y qué secretos recibe el contenedor. Con esos permisos, además, ECS le inyecta la clave maestra a una tarea propia, como hace la tarea de `psql` del primer apply.
+  - **En esta cuenta, los dos principales del diseño ya llegan a la clave sin suplantar la base.** La sesión del lab (`voclabs`), con la que se aplica Terraform y va a correr el CD, tiene `secretsmanager:GetSecretValue` en la salida del simulador de IAM del 28/11. Está entre las 26 de 26 de Secrets Manager, Logs y S3 del #44, aunque la tabla no la nombra. Además, puede pasarle `LabRole` a una tarea, que recibe el secreto: así corrió la tarea de `psql` en Dev. `LabRole`, el rol de ejecución, también lo lee. Que alguno de los dos pueda además redirigir el DNS o las rutas no cambia nada, porque ya llega a la clave. Lo que no está comprobado es que nadie más pueda redirigir: no se revisó qué otros roles hay en la cuenta. Por eso, frente a esos dos, `verify-full` no achica el riesgo acá. Lo achicaría donde alguien pueda redirigir el DNS o las rutas sin poder leer el secreto ni pasar el rol de ejecución, como en una cuenta con permisos separados.
+  - **Prod, en el lab, no tiene datos reales.** Se crea en cada corrida del CD y se destruye al final, salvo con `mantener_prod` (para la defensa). Guarda solo datos de prueba: el catálogo de ejemplo y las órdenes de Newman, que también quedan en su snapshot final.
+  - **Dos correcciones a lo de abajo.** Lo comprobado no es que el `LabRole` tenga los permisos para redirigir. Lo que se comprobó es que `voclabs` puede cambiar la task definition: se simuló, y se usó el 28/11. Route 53, Resolver (incluido DNS Firewall) y los DHCP options no se simularon, ni para `voclabs` ni para `LabRole`. De las rutas, `ec2:CreateRoute` dio allowed para `voclabs`, pero no se simuló lo que pide poner una instancia propia en el medio. Además, la tarea de `psql` del primer apply (README de `infra/` y ADR 0007) también se conecta con `require` y la clave maestra. El riesgo la incluye, y el camino a `verify-full` también tiene que llegar a ella.
+  - **Se vuelve a revisar** si Prod pasa a tener datos reales o si los ambientes salen del Learner Lab, y a más tardar el 2026-12-31.
 
 ## Contexto
 
@@ -47,7 +54,7 @@ Los cuatro aceptan los mismos tres valores: `disable`, `require` y `verify-full`
 - **Qué hace falta para eso:** redirigir el nombre del endpoint dentro de la VPC (una zona privada de Route 53 o una regla de Resolver) o cambiar la variable del endpoint en la task definition. Las dos cosas piden permisos de IAM en la cuenta, y en el Learner Lab el `LabRole` los tiene.
 - **Los controles que sí hay:** la base no es pública (`publicly_accessible = false`) y su security group solo acepta el security group de las tareas. Ninguno de los dos evita la suplantación: el security group lo comparten los seis servicios, y que el tráfico no salga de la VPC depende de que el endpoint sea el correcto, que es justo lo que `require` no verifica.
 
-Aceptamos este riesgo residual por ahora, hasta pasar a `verify-full`. Se revisa antes de desplegar Prod, y a más tardar el 2026-12-31.
+Aceptamos este riesgo residual por ahora, hasta pasar a `verify-full`. Se revisó el 2026-11-29, antes de la primera corrida del CD que llega a Prod, y se mantiene (ver la actualización de arriba). Se vuelve a revisar a más tardar el 2026-12-31.
 
 ### El camino a `verify-full`
 
@@ -56,6 +63,7 @@ No cambia el código. Hace falta:
 - el bundle de CA de RDS (`global-bundle.pem`, un archivo público con las raíces de todas las regiones) dentro de las cuatro imágenes;
 - `PGSSLROOTCERT` apuntando a ese archivo en catalog, orders y carts (lo leen pgx y libpq) y `NODE_EXTRA_CA_CERTS` en admin;
 - la variable de `sslmode` en `verify-full`, en el Terraform;
+- lo mismo para la tarea de `psql` del primer apply, que hoy usa `postgres:16-alpine` con `PGSSLMODE=require`: `PGSSLMODE=verify-full` y `PGSSLROOTCERT` en su task definition (README de `infra/` y `scripts/cd/desplegar.sh`), y el bundle en una imagen propia basada en `postgres:16-alpine`, porque la oficial no lo trae;
 - para compose y el CI, una CA propia y un certificado con el nombre `db`, generados al levantar el stack, porque el snakeoil no sirve (ver abajo).
 
 RDS renueva el certificado del servidor solo, bajo la misma CA raíz, así que el bundle casi no necesita mantenimiento. Mientras no esté, `verify-full` falla cerrado en los cuatro servicios, aunque por motivos distintos: libpq exige un archivo de CA y pgx y Node buscan la CA de RDS en las del sistema, donde no está.
