@@ -34,14 +34,19 @@ _credenciales=(-e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKE
 
 # terraform, desde infra/, con el repo entero montado: infra/alertas.tf arma el zip de la Lambda
 # con serverless/alertas/src/alertas.py.
+#
+# MSYS_NO_PATHCONV=1 va solo en cada docker run: en Git Bash, sin eso, -w /repo/infra y HOME=/tmp
+# le llegan a docker como rutas de Windows y el contenedor no arranca. En Linux no cambia nada.
 tf() {
-  docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp -e TF_IN_AUTOMATION=1 -e TF_INPUT=0 \
-    "${_credenciales[@]}" -v "$REPO_DIR:/repo" -w /repo/infra "$TERRAFORM_IMAGE" "$@"
+  MSYS_NO_PATHCONV=1 docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp \
+    -e TF_IN_AUTOMATION=1 -e TF_INPUT=0 "${_credenciales[@]}" -v "$REPO_DIR:/repo" -w /repo/infra \
+    "$TERRAFORM_IMAGE" "$@"
 }
 
 # aws, sin paginador y en JSON salvo que se pida otra cosa.
 aws() {
-  docker run --rm -i -e HOME=/tmp -e AWS_PAGER= "${_credenciales[@]}" "$AWS_CLI_IMAGE" "$@"
+  MSYS_NO_PATHCONV=1 docker run --rm -i -e HOME=/tmp -e AWS_PAGER= "${_credenciales[@]}" \
+    "$AWS_CLI_IMAGE" "$@"
 }
 
 aviso() { echo "::notice::$*"; }
@@ -61,12 +66,14 @@ ambiente_valido() {
 
 # Los mails de las alarmas, del secret ALARM_EMAILS (una lista en JSON). Sin ellos, el apply borra
 # las suscripciones, porque infra/alarmas.auto.tfvars no está en el runner. GitHub enmascara el
-# secret entero, pero no cada mail de la lista: por eso se enmascara uno por uno.
+# secret entero, pero no cada mail de la lista: por eso se enmascara uno por uno. Cada mail se
+# valida con la misma regex que infra/variables.tf, así uno mal escrito corta acá y no en el plan,
+# después de arrancar la base.
 cargar_mails() {
   : "${ALARM_EMAILS:?falta el secret ALARM_EMAILS: sin él, el apply borra las suscripciones de las alarmas}"
   local mails mail
-  if ! mails="$(jq -er 'if type == "array" and length > 0 and all(.[]; type == "string") then .[] else error("") end' <<< "$ALARM_EMAILS" 2> /dev/null)"; then
-    error "ALARM_EMAILS tiene que ser una lista en JSON con al menos un mail, por ejemplo [\"nombre@dominio\"]."
+  if ! mails="$(jq -er 'if type == "array" and length > 0 and all(.[]; type == "string" and test("^[^@ ]+@[^@ ]+[.][^@ ]+$")) then .[] else error("") end' <<< "$ALARM_EMAILS" 2> /dev/null)"; then
+    error "ALARM_EMAILS tiene que ser una lista en JSON de mails válidos, por ejemplo [\"nombre@dominio.com\"], con los mismos de infra/alarmas.auto.tfvars."
     exit 2
   fi
   while IFS= read -r mail; do ocultar "$mail"; done <<< "$mails"
@@ -77,10 +84,12 @@ cargar_mails() {
 # de infra/). -lockfile=readonly: los providers tienen que coincidir con el lock file.
 iniciar() {
   local ambiente="$1" cuenta
-  # Con set -e, un error de sts cortaría con el mensaje crudo: se captura para dar el propio.
-  if ! cuenta="$(aws sts get-caller-identity --query Account --output text 2> /dev/null)" ||
+  # Con set -e, un error de sts cortaría con el mensaje crudo: se captura para dar el propio, con
+  # el error de abajo (no siempre es la sesión: puede ser, por ejemplo, el pull de la imagen). Va
+  # sin números de 12 dígitos, porque la cuenta todavía no está enmascarada.
+  if ! cuenta="$(aws sts get-caller-identity --query Account --output text 2> "$CD_DIR/sts.err")" ||
     ! [[ "$cuenta" =~ ^[0-9]{12}$ ]]; then
-    error "No se pudo leer la cuenta de AWS: ¿están cargados los secrets de la sesión del lab, y no vencieron?"
+    error "No se pudo leer la cuenta de AWS: ¿están cargados los secrets de la sesión del lab, y no vencieron? $(sed -E 's/[0-9]{12}/<cuenta>/g' "$CD_DIR/sts.err" | tr '\r\n' '  ')"
     exit 1
   fi
   # La cuenta aparece en los ARN del plan.
@@ -96,7 +105,10 @@ iniciar() {
 # puede salir con 1 si grep cierra el pipe antes de que termine de escribir, y el ambiente parece
 # no existir. Si el estado no se puede leer, corta: no es lo mismo que "no hay estado".
 listar_recursos() {
-  if tf state list -no-color > "$CD_DIR/recursos.txt" 2> "$CD_DIR/recursos.err"; then return 0; fi
+  if tf state list -no-color > "$CD_DIR/recursos.txt" 2> "$CD_DIR/recursos.err"; then
+    ocultar_mails_del_estado
+    return 0
+  fi
   # Un ambiente que nunca se creó: state list sale con 1 y "No state file was found!".
   if grep -q 'No state file was found' "$CD_DIR/recursos.err"; then
     : > "$CD_DIR/recursos.txt"
@@ -104,6 +116,16 @@ listar_recursos() {
   fi
   error "No se pudo leer el estado: $(tr '\n' ' ' < "$CD_DIR/recursos.err")"
   exit 1
+}
+
+# Los mails son la clave de cada suscripción, así que el plan y el destroy los muestran. Además de
+# los de ALARM_EMAILS (cargar_mails), se enmascaran los que ya están en el estado: cubre un secret
+# que falta o no es válido, y un mail que se sacó de la lista.
+ocultar_mails_del_estado() {
+  local mail
+  while IFS= read -r mail; do ocultar "$mail"; done <<< "$(
+    sed -n 's/^aws_sns_topic_subscription\.email\["\(.*\)"\]$/\1/p' "$CD_DIR/recursos.txt"
+  )"
 }
 
 # true si el recurso está en la última lista leída.

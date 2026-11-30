@@ -19,6 +19,19 @@ esac
 
 resumen "## Destruir $AMBIENTE"
 resumen ""
+
+# Si corta antes de terminar (por ejemplo, venció la sesión o no se pudo leer el estado), el resumen
+# lo dice: es la forma más probable de que el ambiente quede prendido. Las dos salidas que ya lo
+# dicen ponen avisado=1, para no repetirlo.
+avisado=""
+avisar_si_corta() {
+  local rc=$?
+  if [ "$rc" -ne 0 ] && [ -z "$avisado" ]; then
+    resumen "- **$AMBIENTE puede haber quedado prendido: destruir.sh cortó antes de terminar.** Ver \"Apagar un ambiente\" en el README de infra/."
+  fi
+}
+trap avisar_si_corta EXIT
+
 iniciar "$AMBIENTE"
 
 listar_recursos
@@ -33,6 +46,7 @@ SHA="$(sha_desplegado)"
 SHA="${SHA:-${CD_SHA:-}}"
 if ! sha_valido "$SHA"; then
   error "No hay un SHA para pasarle a Terraform: ni el del último apply ni CD_SHA."
+  avisado=1
   resumen "- **$AMBIENTE quedó prendido: no había un SHA para destruirlo.** Ver \"Apagar un ambiente\" en el README de infra/."
   exit 1
 fi
@@ -58,6 +72,7 @@ echo "::group::terraform destroy ($AMBIENTE)"
 if ! tf destroy -no-color -auto-approve -lock-timeout=5m "${VARS[@]}"; then
   echo "::endgroup::"
   error "Falló el destroy de $AMBIENTE: el ambiente sigue prendido y gastando crédito."
+  avisado=1
   resumen "- **$AMBIENTE quedó prendido: falló el destroy.** Ver \"Apagar un ambiente\" en el README de infra/."
   exit 1
 fi

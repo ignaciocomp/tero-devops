@@ -140,6 +140,8 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
           ALARM_EMAILS: ${{ secrets.ALARM_EMAILS }}
+          # Solo si existe, no su valor: desplegar.sh corta antes de tocar nada si falta.
+          HAY_CLAVE_ESTADO: ${{ secrets.CLAVE_ESTADO != '' }}
           PROBAR_ROLLBACK: ${{ inputs.probar_rollback }}
         run: |
           if [ "$PROBAR_ROLLBACK" = true ]; then
@@ -166,16 +168,22 @@ jobs:
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
         run: bash scripts/cd/pausar.sh
 
+      - name: Avisar que Dev no se pausa
+        if: ${{ always() && !inputs.pausar_dev }}
+        run: |
+          echo "- **Dev no se pausa en esta corrida** (\`pausar_dev\` desmarcado): queda prendido hasta pausarlo (README de infra/, \"Qué queda prendido\")." >> "$GITHUB_STEP_SUMMARY"
+
       # Si un apply se cortó (por ejemplo, venció la sesión), lo que creó quedó en errored.tfstate y
       # no en S3. Se guarda cifrado, porque el repo es público (README de infra/, "Si la sesión
-      # vence en medio de un apply").
+      # vence en medio de un apply"). Con always(), también si el job se canceló o llegó al
+      # timeout: si el archivo existe, algo falló igual.
       - name: Cifrar el estado que no se pudo subir
-        if: ${{ failure() && hashFiles('infra/errored.tfstate') != '' }}
+        if: ${{ always() && hashFiles('infra/errored.tfstate') != '' }}
         env:
           CLAVE_ESTADO: ${{ secrets.CLAVE_ESTADO }}
         run: bash scripts/cd/guardar-estado.sh
       - name: Subir el estado cifrado
-        if: ${{ failure() && hashFiles('infra/errored.tfstate') != '' }}
+        if: ${{ always() && hashFiles('infra/errored.tfstate') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: estado-dev
@@ -201,6 +209,7 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
           ALARM_EMAILS: ${{ secrets.ALARM_EMAILS }}
+          HAY_CLAVE_ESTADO: ${{ secrets.CLAVE_ESTADO != '' }}
         run: bash scripts/cd/desplegar.sh test "$CD_SHA"
 
       - name: Subir el reporte de Newman
@@ -221,13 +230,18 @@ jobs:
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
         run: bash scripts/cd/destruir.sh test
 
+      - name: Avisar que Test no se destruye
+        if: ${{ always() && inputs.mantener_test }}
+        run: |
+          echo "- **Test no se destruye en esta corrida** (\`mantener_test\` marcado): queda prendido hasta bajarlo (README de infra/, \"Apagar un ambiente\")." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Cifrar el estado que no se pudo subir
-        if: ${{ failure() && hashFiles('infra/errored.tfstate') != '' }}
+        if: ${{ always() && hashFiles('infra/errored.tfstate') != '' }}
         env:
           CLAVE_ESTADO: ${{ secrets.CLAVE_ESTADO }}
         run: bash scripts/cd/guardar-estado.sh
       - name: Subir el estado cifrado
-        if: ${{ failure() && hashFiles('infra/errored.tfstate') != '' }}
+        if: ${{ always() && hashFiles('infra/errored.tfstate') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: estado-test
@@ -255,6 +269,7 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
           ALARM_EMAILS: ${{ secrets.ALARM_EMAILS }}
+          HAY_CLAVE_ESTADO: ${{ secrets.CLAVE_ESTADO != '' }}
         run: bash scripts/cd/desplegar.sh prod "$CD_SHA"
 
       - name: Subir el reporte de Newman
@@ -274,13 +289,18 @@ jobs:
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
         run: bash scripts/cd/destruir.sh prod
 
+      - name: Avisar que Prod no se destruye
+        if: ${{ always() && inputs.mantener_prod }}
+        run: |
+          echo "- **Prod no se destruye en esta corrida** (\`mantener_prod\` marcado): queda prendido hasta bajarlo (README de infra/, \"Apagar un ambiente\")." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Cifrar el estado que no se pudo subir
-        if: ${{ failure() && hashFiles('infra/errored.tfstate') != '' }}
+        if: ${{ always() && hashFiles('infra/errored.tfstate') != '' }}
         env:
           CLAVE_ESTADO: ${{ secrets.CLAVE_ESTADO }}
         run: bash scripts/cd/guardar-estado.sh
       - name: Subir el estado cifrado
-        if: ${{ failure() && hashFiles('infra/errored.tfstate') != '' }}
+        if: ${{ always() && hashFiles('infra/errored.tfstate') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: estado-prod

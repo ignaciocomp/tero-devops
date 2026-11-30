@@ -46,6 +46,14 @@ NEWMAN_DIR="${RUNNER_TEMP:-$CD_DIR}/newman"
 
 cargar_mails
 
+# Sin CLAVE_ESTADO, si un apply se corta, el errored.tfstate no se puede guardar y se pierde con el
+# job: se corta antes de tocar nada. El workflow pasa solo si el secret existe, no su valor. Suelto,
+# fuera del CD, no se mira.
+if [ "${HAY_CLAVE_ESTADO:-true}" != true ]; then
+  error "Falta el secret CLAVE_ESTADO en el environment $AMBIENTE: sin él, un apply cortado pierde el estado."
+  exit 2
+fi
+
 VARS=("-var-file=envs/$AMBIENTE.tfvars")
 
 # Plan y apply, con el plan en el resumen de la corrida. $1: nombre del plan; el resto, variables.

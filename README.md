@@ -179,8 +179,9 @@ Lo hace el dueño del repo, una sola vez:
 
 1. **Los environments `dev`, `test` y `prod`** (Settings > Environments), con "Deployment branches" limitado a `main` en los tres. En `prod`, "Required reviewers" con los dos integrantes y "Prevent self-review". Si el CD corre antes de que existan, GitHub los crea sin reglas y Prod no pide aprobación.
 2. **En cada environment, los secrets fijos:**
-   - `ALARM_EMAILS`: los mails de las alarmas, como lista en JSON (`["nombre@dominio"]`). Sin él, el CD no despliega, porque el apply borraría las suscripciones.
-   - `CLAVE_ESTADO`: una clave al azar (por ejemplo, `openssl rand -hex 32`) para cifrar el estado si un apply se corta.
+   - `ALARM_EMAILS`: los mails de las alarmas, como lista en JSON (`["nombre@dominio.com"]`). Sin él, el CD no despliega, porque el apply borraría las suscripciones. Tiene que tener los mismos mails que `infra/alarmas.auto.tfvars`: Dev se aplica también a mano, y si las listas difieren, cada apply borra o crea las suscripciones de los mails que no están en las dos.
+   - `CLAVE_ESTADO`: una clave al azar (por ejemplo, `openssl rand -hex 32`) para cifrar el estado si un apply se corta. Se genera una vez, se guarda en un gestor de contraseñas y se carga la misma en los tres environments: GitHub no la vuelve a mostrar, y sin ella el artifact no se descifra. Sin el secret, el CD no despliega.
+3. **La simulación de la Lambda** de `serverless/alertas/README.md`, "Antes del primer apply", con una sesión del lab. Dev se levantó antes del #46 y del #56, así que la primera corrida es también el primer apply del dashboard, las alarmas y la Lambda, y rota la clave de Redis. Si el lab niega algo, el apply falla, el rollback aplica el mismo `infra/` y falla igual. Esa primera corrida va con `hasta = dev` y `pausar_dev` desmarcado.
 
 ### Antes de cada corrida
 
