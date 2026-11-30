@@ -555,6 +555,44 @@ def test_un_parametro_que_el_sdk_no_conoce_es_una_falla_de_contexto(stubs, publi
     assert "- no pude leer /tero/dev/catalog: ParamValidationError" in publicados[0]["Message"]
 
 
+def test_sin_startfromhead_lee_de_los_mas_viejos_y_se_queda_con_los_mas_nuevos(stubs, publicados, monkeypatch):
+    # El runtime de Lambda puede traer un botocore anterior a junio de 2026, que no conoce
+    # startFromHead: pasó en Dev el 2026-11-30. La función repite sin él, lee las páginas de las
+    # más viejas a las más nuevas y se queda con las últimas.
+    letras = "abcd"
+    paginas = {
+        None: {
+            "events": [linea("catalog", ms(21, 30 + i, 0), path=f"/viejo/{c}", status=500) for i, c in enumerate(letras)],
+            "nextToken": "t1",
+        },
+        "t1": {"events": [linea("catalog", ms(21, 40 + i, 0), path=f"/nuevo/{c}", status=500) for i, c in enumerate(letras)]},
+    }
+    pedidos = []
+
+    def filtrar(**kwargs):
+        pedidos.append(kwargs)
+        if "startFromHead" in kwargs:
+            raise ParamValidationError(report='Unknown parameter in input: "startFromHead"')
+        return paginas[kwargs.get("nextToken")]
+
+    monkeypatch.setattr(alertas.logs, "filter_log_events", filtrar)
+    esperar_servicios(stubs, ["catalog"])
+    esperar_imagenes(stubs, ["catalog"])
+    esperar_detenidas(stubs, "catalog", [])
+    esperar_publicacion(stubs)
+
+    alertas.handler(evento_sns(alarma("alarma-memoria-alarm")), Contexto())
+
+    cuerpo = publicados[0]["Message"]
+    assert "startFromHead" in pedidos[0]
+    assert all("startFromHead" not in p for p in pedidos[1:])
+    assert "- 21:43:00 catalog /nuevo/d -> 500" in cuerpo
+    assert "- 21:33:00 catalog /viejo/d -> 500" in cuerpo
+    for viejo in ("/viejo/a", "/viejo/b", "/viejo/c"):
+        assert viejo not in cuerpo
+    assert "no pude leer" not in cuerpo
+
+
 def test_un_servicio_que_ecs_no_conoce(stubs, publicados):
     pagos = alarma("alarma-memoria-alarm", AlarmName="tero-dev-pagos-memoria")
     pagos["Trigger"]["Dimensions"] = [{"value": "pagos", "name": "ServiceName"}, {"value": "tero-dev", "name": "ClusterName"}]
