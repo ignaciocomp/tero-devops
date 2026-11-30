@@ -61,7 +61,7 @@ infra/
 
 ### A favor
 
-- Un ambiente se levanta de cero con el mismo código y las mismas versiones. El CD lo va a hacer en cada corrida con Test y Prod: todavía no corrió contra AWS.
+- Un ambiente se levanta de cero con el mismo código y las mismas versiones. El CD lo hace en cada corrida con Test y Prod: el 2026-11-30 creó los dos de cero, en tres fases, y los destruyó al final (ADR 0007, "Primeras corridas").
 - El diff de un PR muestra cualquier diferencia entre ambientes, porque está en un `.tfvars`.
 - Leer el estado no da ninguna clave.
 - Los errores de configuración se ven en el CI, sin credenciales ni costo.

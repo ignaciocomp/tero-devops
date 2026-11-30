@@ -145,7 +145,7 @@ En Prod, el despliegue levanta tareas nuevas antes de bajar las viejas: con Dev 
 
 ## Cómo probarlo
 
-**Pendiente:** todavía no se probó en Dev.
+**Con el CD, probado en Dev el 2026-11-30** ([la corrida](https://github.com/ignaciocomp/tero-devops/actions/runs/46468389939)): el gate falló a propósito con `a9e93bb`, el CD volvió solo a `6fce202` y Newman pasó, 12 de 12 (ADR 0007, "Primeras corridas"). **A mano, pendiente:** todavía no se probó en Dev.
 
 En Dev, prendido y con dos SHAs publicados:
 

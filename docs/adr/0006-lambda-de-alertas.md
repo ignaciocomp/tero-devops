@@ -229,7 +229,7 @@ Como dice el ADR 0005, el simulador evalúa las políticas, y una cuota o un lí
 - **El respaldo se lee peor que el mail de antes.** Lo que manda `on_failure` es un JSON: la alarma está en `requestPayload.Records[0].Sns.Message`. El runbook dice cómo leerlo. Ese JSON trae además el `UnsubscribeUrl` de la suscripción de la Lambda: si alguien lo abre, o lo abre un escáner de links del correo, la Lambda queda dada de baja. Lo detecta la alarma sin-entregar con el próximo cambio de estado, y `terraform apply` vuelve a crear la suscripción. El runbook pide no abrir los links del JSON crudo.
 - **La alarma sin-entregar puede dar un falso positivo** si una publicación y su entrega caen en períodos de 5 minutos distintos, o si una métrica llega más tarde que la otra. Se prueba en Dev. Si molesta, se vuelve a mirar solo `NumberOfNotificationsFailed`, y el caso de la suscripción borrada queda escrito como hueco.
 - **El tópico avisos es el único punto sin respaldo:** ahí van los avisos, `on_failure` y las dos alarmas de respaldo. Lo maneja Terraform, y cualquier cambio aparece en el plan. Las alarmas se siguen viendo en el dashboard.
-- **Los fixtures de las pruebas** (`tests/eventos/`) salen del esquema documentado del mensaje de CloudWatch, porque el #46 todavía no se aplicó en Dev. Se reemplazan por los mensajes reales que registra `alarma recibida`, con la cuenta anonimizada.
+- **Los fixtures de las pruebas** (`tests/eventos/`) salen del esquema documentado del mensaje de CloudWatch, porque cuando se escribieron el #46 todavía no se había aplicado en Dev. Se reemplazan por los mensajes reales que registra `alarma recibida`, con la cuenta anonimizada.
 - **Los logs de la Lambda duran lo que la retención del ambiente** (7 días en Dev). La ejecución de la demo no llega a la defensa: la evidencia queda en capturas, y el runbook tiene un guion de dos minutos para repetirla.
 - **Cuesta casi nada:** dos alarmas más por ambiente (la de sin-entregar mira tres métricas) y centavos de Lambda, SNS y Logs.
 
@@ -261,4 +261,6 @@ Medido el 2026-11-28, sin AWS:
 
 Gitleaks, Semgrep y Trivy, con las mismas imágenes del CI, están en el [informe de análisis estático](../informes/analisis-estatico.md) y en el [informe de seguridad](../informes/seguridad.md#lambda-de-alertas-29).
 
-**Pendiente, en Dev:** la simulación de lo que falta, el primer apply, los mails confirmados, la alarma de memoria forzada con su aviso y su vuelta a OK, la de 5xx de punta a punta (orders en 0), el respaldo (un `invoke` con un evento vacío) y las capturas. Los pasos están en el runbook de las [alarmas de respaldo](../runbooks/alarma-lambda-alertas.md) y en el README de [`serverless/alertas`](../../serverless/alertas/README.md).
+**Hecho:** el primer apply, con la primera corrida del CD (2026-11-30, ADR 0007): en Dev, y en Test y Prod, que se crearon y se destruyeron.
+
+**Pendiente, en Dev:** los mails confirmados, la alarma de memoria forzada con su aviso y su vuelta a OK, la de 5xx de punta a punta (orders en 0), el respaldo (un `invoke` con un evento vacío) y las capturas. Los pasos están en el runbook de las [alarmas de respaldo](../runbooks/alarma-lambda-alertas.md) y en el README de [`serverless/alertas`](../../serverless/alertas/README.md).
