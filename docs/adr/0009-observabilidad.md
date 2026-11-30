@@ -6,7 +6,7 @@
 
 ## Contexto
 
-- La letra pide logs centralizados, un dashboard y al menos una alarma con su runbook, y en la defensa hay que diagnosticar una alarma disparada en pocos minutos.
+- La letra pide logs centralizados, un dashboard y al menos dos alertas, cada una con su condición y su procedimiento de respuesta. En la defensa, el auditor puede traer una alerta disparada, o un pipeline que falló, para diagnosticarla en 8 minutos.
 - Son seis servicios en tres lenguajes (TypeScript sobre Node.js en ui, checkout y admin; Go en catalog y orders; Python en carts), y cada uno escribía sus logs en texto, con su propio formato.
 - El crédito del lab es chico (ADR 0005): cada métrica o servicio que se cobre aparte compite con mantener los ambientes prendidos.
 - Con una sola tarea por servicio (Dev y Test), un servicio caído es la tienda devolviendo errores, no una tarea menos.
@@ -64,3 +64,4 @@ Dos alarmas de la aplicación, cada una con su runbook en `docs/runbooks/` y el 
 - **Los mails hay que confirmarlos cada vez que se recrea Test o Prod**, porque el tópico es otro. Hasta que alguien confirma, las alarmas de ese ambiente no avisan. Antes de la defensa hay que confirmar la de Prod.
 - **Los mails aparecen en el plan**, porque son la clave de cada suscripción. En el CD, cuyo log es público, se enmascaran uno por uno (ADR 0007).
 - **Con poco tráfico, la alarma de 5xx no se dispara**, por el mínimo de 20 requests por minuto. En Dev, para probarla, hay que generar tráfico (runbook de 5xx).
+- **El dashboard y las alarmas, sin aplicar todavía en AWS.** Dev se levantó antes del #46: tiene los logs JSON en CloudWatch, pero no el dashboard ni las alarmas, que se van a aplicar con la primera corrida del CD (ADR 0007). Lo pendiente de la Lambda de alertas está en el ADR 0006.

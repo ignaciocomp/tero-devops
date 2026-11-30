@@ -50,7 +50,7 @@ infra/
 
 ## Alternativas consideradas
 
-- **Workspaces de Terraform** (`terraform workspace`), con un solo backend. El ambiente queda guardado en `.terraform/`, no en el comando. Con nuestra forma pasa lo mismo con el backend, que también lo fija el `init` y queda en `.terraform/`, así que ninguna de las dos evita el error de aplicar contra el estado de otro ambiente. La ventaja real es otra: cada ambiente tiene su backend y su `.tfvars` versionados, y un diff muestra cualquier diferencia entre ellos. Con workspaces, las diferencias quedarían en condicionales sobre `terraform.workspace` dentro del código.
+- **Workspaces de Terraform** (`terraform workspace`), con un solo backend. El ambiente queda guardado en `.terraform/`, no en el comando. Con nuestra forma pasa lo mismo con el backend, que también lo fija el `init` y queda en `.terraform/`, así que ninguna de las dos evita el error de aplicar contra el estado de otro ambiente. Con workspaces también se puede pasar un `.tfvars` por ambiente, y un diff mostraría las mismas diferencias. La diferencia real es dónde queda escrita la ruta del estado: acá, en el `.tfbackend` de cada ambiente, versionado; con workspaces, sale del nombre del workspace.
 - **Una carpeta por ambiente** (`envs/dev/main.tf` y así), cada una llamando a los módulos. Es más explícito, pero el módulo raíz se triplica y un cambio de arquitectura hay que hacerlo tres veces. Con tres ambientes iguales salvo el tamaño, no lo justifica.
 - **Terragrunt.** Resuelve la repetición de backends y variables, pero suma otra herramienta para dos personas y tres ambientes.
 - **DynamoDB para el lock.** Era lo habitual antes de `use_lockfile`. Es un recurso más para crear a mano y pagar, sin ventaja para nosotros.

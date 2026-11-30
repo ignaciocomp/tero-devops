@@ -12,7 +12,7 @@ Lo que aprendimos armando Tero, con lo que pasó y lo que cambiamos. Cada punto 
 
 **Sacar las claves del estado tiene su costo.** Las claves write-only no quedan en el estado, pero si un apply escribe solo la base o solo el secreto, quedan desparejadas. Lo encontramos revisando el #44, antes de que pasara, y quedó documentado cómo detectarlo y arreglarlo. Una decisión de seguridad también hay que pensarla en el caso de falla.
 
-**El crédito es un requisito, no un detalle.** Estimamos el costo por día al elegir la nube (ADR 0005), pero no lo pusimos contra el crédito total: con USD 40, ni Dev solo llegaba a la defensa. Dev pasó a pausarse (ADR 0007).
+**El crédito es un requisito, no un detalle.** Estimamos el costo por día al elegir la nube (ADR 0005), pero no lo pusimos contra el crédito total: con USD 40, ni Dev solo llegaba a la defensa. Dev pasó a pausarse (ADR 0007), y ni así llega a la última semana de defensas. El plan está en el ADR 0005: destruir Dev después de la primera corrida completa, y volver a crearlo con el CD para la defensa.
 
 ## Observabilidad
 
@@ -38,13 +38,13 @@ Lo que aprendimos armando Tero, con lo que pasó y lo que cambiamos. Cada punto 
 
 **El tablero solo sirve si se mueve.** Entre el 22 y el 28/11 nadie movió una tarjeta, aunque se mergearon y cerraron varios issues: el tablero quedó seis días atrasado. Ahora cada movimiento tiene un responsable y, antes de cada captura, un script compara el tablero con el estado real de los issues (`docs/gestion/README.md`).
 
-**La revisión encuentra lo que las pruebas no.** Los problemas más serios (las claves desparejadas, la alarma ciega con la tienda caída, el orden del merge de los checks) salieron en revisiones, no en el CI. Revisar con tiempo, y con el código corriendo, rinde más que revisar el diff (las revisiones del #44 y del #46).
+**La revisión encuentra lo que las pruebas no.** Los problemas más serios (las claves desparejadas, la alarma ciega con la tienda caída, el orden del merge de los checks) salieron en revisiones, no en el CI. Revisar con tiempo, y con el código corriendo, rinde más que revisar el diff (las revisiones del #44, del #46 y del #54).
 
 **Windows suma trampas propias.** El CLI de AWS termina la salida con CRLF en Git Bash, PowerShell 5.1 corta los argumentos que llevan un punto, Git Bash reescribe las rutas que empiezan con `/`, y un `.sh` con CRLF no corre. Cada una quedó anotada donde aparece (README de `infra/`, `.gitattributes`).
 
 ## Qué haríamos distinto
 
 - Empezar por el spike de la nube y su costo, antes de escribir Terraform.
-- Armar el CD temprano, aunque fuera solo hasta Dev: varias cosas (el primer apply, el zip de la Lambda) aparecieron recién al automatizar.
+- Armar el CD temprano, aunque fuera solo hasta Dev: varias cosas (el zip de la Lambda, el falso negativo de `state list | grep -q`) aparecieron recién al automatizar.
 - Prender el workflow del Project que pasa a Hecho un issue al cerrarse, desde el primer día.
 - Definir desde el principio qué checks son obligatorios y cómo se llaman, para no tener que renombrarlos con PRs abiertos.
