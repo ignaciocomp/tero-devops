@@ -74,12 +74,27 @@ Repetir los pasos 1 y 2 no alcanza. Sin credenciales, Terraform no puede subir e
 3. `terraform state push errored.tfstate`. Aplicar sin subirlo bifurca el estado.
 4. `terraform plan`, y revisar lo que quedó *tainted*. Si el plan crea o reemplaza la base o el replication group sin su `aws_secretsmanager_secret_version`, o al revés, se sube la versión de esa clave en el mismo apply (ver "Si la base o Redis quedan con otra clave que el secreto").
 
+Si el apply lo corría el CD, el `errored.tfstate` quedó cifrado en el artifact `estado-<ambiente>` de la corrida, por un día: se baja, se descifra con el comando del encabezado de `scripts/cd/guardar-estado.sh` y se sigue desde el paso 1, en `infra/` (ver el ADR 0007). La clave es la que se guardó en el gestor de contraseñas al crear el secret `CLAVE_ESTADO`, porque GitHub no la vuelve a mostrar. Para que no quede en el historial de la terminal, se carga con `read -rs CLAVE_ESTADO && export CLAVE_ESTADO`, pegándola cuando la pide.
+
 ### Qué queda prendido
 
-Según la estimación del ADR 0005, Dev y Test cuestan unos USD 4,8 por día cada uno, y Prod unos 8,1. Con los tres prendidos todo el día, el crédito no llega a la defensa. Por eso:
+Según la estimación del ADR 0005, Dev y Test cuestan unos USD 4,8 por día cada uno, y Prod unos 8,1. El crédito es de USD 40: con cualquiera de los tres prendido todo el día, no llega a la defensa. Por eso:
 
-- **Dev** queda prendido.
-- **Test y Prod** se levantan para las corridas del CD y para la defensa, y se destruyen después (ver "Apagar un ambiente").
+- **Dev queda pausado**: los seis servicios en 0 y la base parada, unos USD 2 por día. Los ALB y Redis no se pueden parar. Se prende para cada sesión de trabajo.
+- **Test y Prod** existen solo durante una corrida del CD, que los crea y los destruye al final (ver "Apagar un ambiente"). Para la defensa, una corrida con `mantener_prod` un rato antes, y después se baja.
+
+**Prender Dev para una sesión**, de una de estas dos formas:
+- **Con el CD**: `hasta = dev` y `pausar_dev` desmarcado. Despliega el SHA que se elija y arranca la base si está parada.
+- **A mano**: primero la base, `aws rds start-db-instance --db-instance-identifier tero-dev` y `aws rds wait db-instance-available --db-instance-identifier tero-dev`, y después el `plan` y el `apply` de siempre, que devuelven los servicios a las tareas del `.tfvars`. Con la base parada, los servicios no arrancan y el apply falla por el circuit breaker.
+
+**Pausarlo al terminar**, desde la raíz del repo, en Git Bash. Lee de `cd.yml` las imágenes de Terraform y del CLI de AWS. Las credenciales tienen que estar exportadas en la terminal, porque los contenedores no ven `~/.aws`:
+
+```bash
+eval "$(aws configure export-credentials --format env)"   # las toma de ~/.aws/credentials
+bash scripts/cd/pausar.sh
+```
+
+Deja `infra/` inicializado contra el estado de Dev: antes de un plan a mano de otro ambiente, va su `init`. No hay que correrlo mientras otra persona trabaja en Dev.
 
 Además, la cuota de Fargate por defecto es de 6 vCPU, y con los tres ambientes prendidos un despliegue de Prod puede no entrar.
 
@@ -163,7 +178,7 @@ terraform apply dev.tfplan
   "executionRoleArn": "<LabRole>",
   "containerDefinitions": [{
     "name": "db-init",
-    "image": "public.ecr.aws/docker/library/postgres:16-alpine",
+    "image": "public.ecr.aws/docker/library/postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
     "essential": true,
     "environment": [
       { "name": "PGHOST", "value": "<db_address>" },
@@ -202,7 +217,7 @@ El `wait` termina bien aunque falle `psql`: lo que importa es que el `exitCode` 
 
 **Fase 3: el apply normal**, sin `fase1.tfvars`. Tiene que dar dos cambios: catalog y carts pasan a sus tareas. Con `force_new_deployment`, ECS arma un despliegue nuevo y reemplaza las tareas recién creadas, sin otro efecto.
 
-Automatizarlo es el #23.
+El CD hace estas tres fases solo cuando el ambiente no existe (`scripts/cd/desplegar.sh`, ver el [ADR 0007](../docs/adr/0007-cd.md)). Los pasos de arriba quedan para hacerlo a mano.
 
 ### 3. Volver a una versión anterior
 
@@ -256,7 +271,7 @@ Dev y Test se destruyen directo:
 terraform destroy -var-file=envs/test.tfvars -var="image_tag=$(terraform output -raw image_tag)"
 ```
 
-Prod tiene protección contra borrado. Primero se apaga la protección y después se destruye. El apply va con el SHA desplegado, así no redespliega nada:
+Prod tiene protección contra borrado. Primero se apaga la protección y después se destruye. El apply va con el SHA desplegado, así no redespliega nada. Si Prod quedó a medio crear, ese apply retomaría lo pendiente: en ese caso se limita a los dos recursos con `-target=module.data.aws_db_instance.this -target=aws_lb.this` (solo los que estén en `terraform state list`), como hace `scripts/cd/destruir.sh`:
 
 ```bash
 terraform apply   -var-file=envs/prod.tfvars -var="image_tag=$(terraform output -raw image_tag)" -var="deletion_protection=false"
@@ -328,7 +343,8 @@ cp alarmas.auto.tfvars.example alarmas.auto.tfvars   # y poner los mails
 - **Cada mail tiene que confirmar la suscripción:** AWS manda un mail con un link, y recién después llegan los avisos.
 - **Los mails están en `tero-<ambiente>-avisos`.** Con la Lambda de alertas (#29) pasaron del tópico de alarmas al de avisos, y eso reemplaza cada suscripción: en el primer apply con la Lambda, cada mail tiene que confirmar de nuevo. Se mira con `aws sns list-subscriptions-by-topic --topic-arn "$(terraform output -raw avisos_topic_arn | tr -d '\r')"`.
 - **En Test y Prod hay que confirmar de nuevo cada vez que se recrean**, porque el tópico es otro. Hasta que alguien confirma, las alarmas de ese ambiente no avisan. Antes de la defensa, confirmar los de Prod.
-- **Los mails aparecen en el plan**, porque son la clave de cada suscripción (`for_each` no acepta valores sensibles). Si algún día el CD aplica desde Actions, en este repo público, la variable tiene que salir de un secret y llevar un alias del equipo, no mails personales.
+- **Los mails aparecen en el plan**, porque son la clave de cada suscripción (`for_each` no acepta valores sensibles).
+- **El CD toma los mails del secret `ALARM_EMAILS`** y los enmascara uno por uno en el log, que es público (ADR 0007). Tiene que tener los mismos mails que `alarmas.auto.tfvars`: si no, cada apply en Dev, desde la máquina o desde el CD, borra y crea las suscripciones de los mails que no están en las dos listas, y esos mails no reciben avisos hasta confirmar de nuevo.
 
 ### Dashboard
 
@@ -375,7 +391,7 @@ Los seis paquetes de GHCR son públicos, así que ECS los baja sin credenciales.
 
 ## Pendiente
 
-- **Automatizar la creación de `catalogdb` y `cartdb`** (hoy es la fase 2 del primer apply, a mano). Va con el #23.
+- **Crear `catalogdb` y `cartdb` desde Terraform.** Hoy las crea el CD con una tarea única de `psql` (fase 2 del primer apply). Va con el #23.
 - **Flow Logs de la VPC**, a un bucket S3 (ver el ADR 0005).
 - **Health check de contenedor.** Las imágenes son distroless, sin shell ni `curl`. Hoy el circuit breaker se guía por el health check de los ALB.
 - **HTTPS y access logs de los ALB:** son riesgos aceptados, con fecha de revisión en el ADR 0005.

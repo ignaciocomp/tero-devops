@@ -164,6 +164,50 @@ Los gates del CI son checks obligatorios en la protección de `main` (issue #16)
 
 Solo en un push a `main`, y si pasaron los gates de seguridad y de imágenes, las seis imágenes se publican en GHCR como `ghcr.io/ignaciocomp/tero-<servicio>:<SHA del commit>`. Así se sabe exactamente qué código corre cada imagen. El resultado de cada gate aparece en el resumen de la corrida, en la pestaña Actions. Los hallazgos, lo que se corrigió y las excepciones están en el [informe de seguridad](docs/informes/seguridad.md) y en el [informe de análisis estático](docs/informes/analisis-estatico.md).
 
+## Entrega continua (CD)
+
+El workflow [`.github/workflows/cd.yml`](.github/workflows/cd.yml) despliega un SHA de `main` en Dev, Test y Prod, en ese orden. Se dispara a mano (Actions > CD > Run workflow), con las credenciales de una sesión del Learner Lab cargadas en los secrets. Las decisiones están en el [ADR 0007](docs/adr/0007-cd.md).
+
+- **Antes de desplegar**, verifica que el SHA sea de `main`, que su CI haya pasado y que las seis imágenes estén en GHCR: una imagen que no pasó los gates no se promueve.
+- **En cada ambiente**, despliega y corre la colección de Newman contra la tienda. Si el apply o Newman fallan y el ambiente ya tenía otro SHA, vuelve a ese SHA, lo prueba y no sigue. Si el ambiente se creó en esta corrida, el job falla y el ambiente se destruye.
+- **Test y Prod se crean en cada corrida**, con el primer apply en tres fases, y **se destruyen al final** para cuidar el crédito. Dev se pausa.
+- **Prod pide aprobación** antes de empezar.
+
+### Antes de la primera corrida
+
+Lo hace el dueño del repo, una sola vez:
+
+1. **Los environments `dev`, `test` y `prod`** (Settings > Environments), con "Deployment branches" limitado a `main` en los tres. En `prod`, "Required reviewers" con los dos integrantes y "Prevent self-review". Si el CD corre antes de que existan, GitHub los crea sin reglas y Prod no pide aprobación.
+2. **En cada environment, los secrets fijos:**
+   - `ALARM_EMAILS`: los mails de las alarmas, como lista en JSON (`["nombre@dominio.com"]`). Sin él, el CD no despliega, porque el apply borraría las suscripciones. Tiene que tener los mismos mails que `infra/alarmas.auto.tfvars`: Dev se aplica también a mano, y si las listas difieren, cada apply borra o crea las suscripciones de los mails que no están en las dos.
+   - `CLAVE_ESTADO`: una clave al azar (por ejemplo, `openssl rand -hex 32`) para cifrar el estado si un apply se corta. Se genera una vez, se guarda en un gestor de contraseñas y se carga la misma en los tres environments: GitHub no la vuelve a mostrar, y sin ella el artifact no se descifra. Sin el secret, el CD no despliega.
+3. **La simulación de la Lambda** de `serverless/alertas/README.md`, "Antes del primer apply", con una sesión del lab. Dev se levantó antes del #46 y del #56, así que la primera corrida es también el primer apply del dashboard, las alarmas y la Lambda, y rota la clave de Redis. Si el lab niega algo, el apply falla, el rollback aplica el mismo `infra/` y falla igual. Esa primera corrida va con `hasta = dev` y `pausar_dev` desmarcado.
+
+### Antes de cada corrida
+
+1. **Start Lab** en el lab de Nacho, donde están el estado y los ambientes, para tener las 4 horas enteras.
+2. **Las credenciales de esa sesión** en cada environment: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` y `AWS_SESSION_TOKEN`, por ejemplo con `gh secret set --env`. Las carga Nacho, justo antes de correr.
+3. **El SHA:** el completo, de 40 caracteres, de un commit de `main` con el CI en verde. Sale de `git log --first-parent --format='%H %s' origin/main`.
+4. Si la corrida llega a Prod, la otra persona tiene que estar para aprobarlo enseguida: la espera corre con el mismo reloj que la sesión.
+
+### Entradas
+
+| Entrada | Por defecto | Para qué |
+|---|---|---|
+| `sha` | (obligatoria) | El commit de `main` que se despliega |
+| `hasta` | `prod` | Hasta qué ambiente llegar: `dev`, `test` o `prod` |
+| `probar_rollback` | no | Solo Dev: el gate falla a propósito y se ve el rollback. Necesita otro SHA desplegado en Dev, y saltea Test y Prod |
+| `pausar_dev` | sí | Pausar Dev al terminar. Desmarcado, Dev queda prendido, por ejemplo para una sesión de trabajo |
+| `mantener_test` | no | No destruir Test al terminar |
+| `mantener_prod` | no | No destruir Prod al terminar, por ejemplo para la defensa. Se baja con otra corrida sin la marca, o a mano |
+
+### Al terminar
+
+- **Dev** queda pausado (salvo con `pausar_dev` desmarcado), y **Test y Prod**, destruidos (salvo con `mantener_test` o `mantener_prod`).
+- De Prod queda el snapshot final de la base, que se borra a mano cuando ya no sirve.
+- **El resumen de la corrida** dice, por ambiente, qué SHA se desplegó, los planes, cuántas aserciones de Newman pasaron, si hubo rollback y qué quedó prendido. Los reportes JUnit quedan como artifact (`newman-<ambiente>`).
+- **Si un apply se cortó** (por ejemplo, porque venció la sesión), el estado que no se pudo subir queda cifrado en el artifact `estado-<ambiente>`, por un día. Qué hacer con él está en el ADR 0007, en "Si la sesión vence en medio de un apply".
+
 ## Infraestructura
 
 Los tres ambientes (Dev, Test y Prod) se definen con Terraform en [`infra/`](infra/README.md): ECS Fargate detrás de un ALB, RDS PostgreSQL, ElastiCache Redis y los secretos en Secrets Manager. Cada ambiente tiene su `.tfvars` y su estado en S3. Corren en el AWS Academy Learner Lab: la decisión y sus consecuencias están en el [ADR 0005](docs/adr/0005-learner-lab-e-infraestructura.md).
@@ -320,7 +364,8 @@ Las contraseñas y el secreto JWT no tienen valor por defecto: se definen en `.e
 tero-devops/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml      # CI: gates de seguridad y calidad, imágenes y publicación
+│       ├── ci.yml      # CI: gates de seguridad y calidad, imágenes y publicación
+│       └── cd.yml      # CD: de Dev a Prod, con Newman como gate y rollback
 ├── .env.example        # Plantilla de variables (el .env real no se versiona)
 ├── .gitleaks.toml      # Reglas de secretos (y .gitleaksignore con las excepciones)
 ├── .trivyignore        # Excepciones de Trivy: CVE con parche que todavía no se puede aplicar
@@ -339,6 +384,7 @@ tero-devops/
 ├── serverless/
 │   └── alertas/        # Lambda de alertas: el handler y sus pruebas (ver serverless/alertas/README.md)
 ├── scripts/
+│   ├── cd/             # Pasos del CD: desplegar, destruir Test y Prod, pausar Dev
 │   └── smoke-test.sh   # Prueba de humo del stack
 ├── tests/
 │   └── newman/         # Pruebas de integración: la colección de Postman que corre Newman

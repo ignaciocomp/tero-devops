@@ -1,11 +1,15 @@
+# Las dos URL son sensibles para que el plan y el apply no las muestren: en el CD van a un log
+# público. terraform output -raw ui_url las sigue dando.
 output "ui_url" {
   description = "URL de la tienda."
   value       = "http://${aws_lb.this.dns_name}"
+  sensitive   = true
 }
 
 output "admin_url" {
   description = "URL del panel de admin, accesible solo desde admin_allowed_cidrs."
   value       = "http://${aws_lb.this.dns_name}:8081"
+  sensitive   = true
 }
 
 output "image_tag" {
