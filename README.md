@@ -314,6 +314,30 @@ Las contraseñas y el secreto JWT no tienen valor por defecto: se definen en `.e
 
 ---
 
+## Documentación
+
+**Decisiones de arquitectura (ADR):**
+
+| ADR | Qué decide |
+|---|---|
+| [0001](docs/adr/0001-imagenes-de-contenedor.md) | Imágenes de contenedor multi-stage, mínimas y sin root |
+| [0002](docs/adr/0002-estrategia-de-ramas.md) | La estrategia de ramas: GitHub Flow |
+| [0003](docs/adr/0003-ci-y-quality-gates.md) | El CI, con gates de seguridad y calidad |
+| [0004](docs/adr/0004-tls-y-credenciales-hacia-los-datos.md) | TLS y credenciales hacia la base y Redis |
+| [0005](docs/adr/0005-learner-lab-e-infraestructura.md) | AWS Academy Learner Lab y la infraestructura en Terraform |
+| [0006](docs/adr/0006-lambda-de-alertas.md) | La Lambda de alertas |
+| [0007](docs/adr/0007-cd.md) | El CD de Dev a Prod, con Newman como gate y rollback |
+| [0008](docs/adr/0008-terraform-y-estado.md) | Terraform: un estado por ambiente y los secretos fuera del estado |
+| [0009](docs/adr/0009-observabilidad.md) | La observabilidad: logs, métricas, alarmas y runbooks |
+
+**El resto:**
+
+- **Diagramas** de la arquitectura en AWS, del CI y del CD, y de las ramas: [`docs/diagramas/`](docs/diagramas/README.md), con la estrategia de ramas en [`ramas.md`](docs/diagramas/ramas.md) y cómo contribuir en [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **Runbooks:** las alarmas de [5xx](docs/runbooks/alarma-5xx.md), de [memoria](docs/runbooks/alarma-memoria.md) y de la [Lambda de alertas](docs/runbooks/alarma-lambda-alertas.md), [volver a una versión anterior](docs/runbooks/volver-a-una-version-anterior.md) e [interpretar un `terraform plan`](docs/runbooks/interpretar-terraform-plan.md).
+- **Informes** de [seguridad](docs/informes/seguridad.md) y de [análisis estático](docs/informes/analisis-estatico.md).
+- **Gestión del proyecto:** el tablero y sus reglas, en [`docs/gestion/`](docs/gestion/README.md).
+- **[Lecciones aprendidas](docs/lecciones-aprendidas.md)** y la **[declaración de uso de IA](docs/uso-de-ia.md)**.
+
 ## Estructura del repositorio
 
 ```
@@ -329,8 +353,12 @@ tero-devops/
 ├── pg_hba.conf         # Acceso a PostgreSQL en compose: por la red, solo con TLS
 ├── docs/
 │   ├── adr/            # Decisiones de arquitectura (ADR)
+│   ├── diagramas/      # Arquitectura, CI, CD y ramas: fuentes en Mermaid y sus imágenes
+│   ├── gestion/        # El tablero del proyecto y sus reglas
 │   ├── informes/       # Informes de seguridad y de análisis estático
-│   └── runbooks/       # Qué hacer con cada alarma
+│   ├── runbooks/       # Las alarmas, volver a una versión anterior e interpretar un plan
+│   ├── lecciones-aprendidas.md
+│   └── uso-de-ia.md    # Declaración de uso de IA
 ├── infra/              # Terraform: Dev, Test y Prod en AWS (ver infra/README.md)
 │   ├── envs/           # Un .tfvars por ambiente
 │   ├── backends/       # Estado en S3, uno por ambiente
