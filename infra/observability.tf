@@ -133,6 +133,11 @@ resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
 
   alarm_actions = [aws_sns_topic.alarms.arn]
   ok_actions    = [aws_sns_topic.alarms.arn]
+
+  # Después de la suscripción de la Lambda: si no, el primer cambio de estado (de
+  # INSUFFICIENT_DATA a OK) se publica en el tópico sin nadie que lo reciba, y salta
+  # alarmas-sin-entregar. Pasó en el primer apply de Dev (corrida 46466863506 del CD).
+  depends_on = [aws_sns_topic_subscription.alertas]
 }
 
 # ── Alarma 2: memoria de cada servicio ────────────────────────────────────
@@ -167,6 +172,9 @@ resource "aws_cloudwatch_metric_alarm" "memory" {
 
   alarm_actions = [aws_sns_topic.alarms.arn]
   ok_actions    = [aws_sns_topic.alarms.arn]
+
+  # Por lo mismo que la de 5xx: el primer cambio de estado tiene que llegarle a la Lambda.
+  depends_on = [aws_sns_topic_subscription.alertas]
 }
 
 # ── Dashboard ─────────────────────────────────────────────────────────────
