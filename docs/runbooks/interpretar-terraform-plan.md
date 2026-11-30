@@ -8,7 +8,7 @@ El plan dice qué va a hacer Terraform antes de hacerlo. Se lee **siempre antes 
 
 ## Cómo se genera
 
-En Git Bash, desde `infra/` y con lo de "Antes de empezar" del runbook [Volver a una versión anterior](volver-a-una-version-anterior.md): `main` al día, las credenciales del lab de Nacho, `alarmas.auto.tfvars` y, si es Dev y está pausado, la base arrancada. Los argumentos con punto van entre comillas, así anda igual en PowerShell 5.1.
+En Git Bash, desde `infra/` y con lo de "Antes de empezar" del runbook [Volver a una versión anterior](volver-a-una-version-anterior.md): `main` al día, las credenciales del lab de Nacho, `alarmas.auto.tfvars` y, si es Dev y está pausado, la base arrancada. Los argumentos con punto van entre comillas, así no se parten en PowerShell 5.1. En PowerShell, además, la variable del bucket se escribe `$env:TF_STATE_BUCKET`.
 
 ```bash
 terraform init -reconfigure "-backend-config=backends/<ambiente>.s3.tfbackend" "-backend-config=bucket=$TF_STATE_BUCKET"
@@ -59,7 +59,7 @@ Es lo primero que se mira. Ese es el de desplegar otro SHA: las seis task defini
    - `module.data.aws_db_instance` o `aws_elasticache_replication_group`: reemplazarlos borra los datos y deja la clave del secreto desparejada (README de `infra/`, "Si la base o Redis quedan con otra clave que el secreto"). Frená.
    - Un secreto (`aws_secretsmanager_secret`): con la ventana de recuperación en 0, se borra sin vuelta. Frená. No confundir con `aws_secretsmanager_secret_version`, que se reemplaza en cada rotación (ver la tabla de abajo).
    - El ALB o la VPC: cambian las URLs y se corta la tienda.
-   - Las suscripciones por mail (`aws_sns_topic_subscription.email[...]`): si aparecen en `-` o en `+` sin que hayas tocado los mails, falta o cambió `alarmas.auto.tfvars`. Frená y conseguí el archivo.
+   - Las suscripciones por mail (`aws_sns_topic_subscription.email[...]`): si aparecen en `-` o en `+` sin que hayas tocado los mails, falta o cambió `alarmas.auto.tfvars`, o el secret `ALARM_EMAILS` del CD no tiene los mismos mails. Frená y conseguí el archivo.
 3. **¿Coincide el resumen con el cambio que hiciste?** Un cambio de imagen no debería crear ni borrar nada más que las task definitions.
 4. **¿Hay errores o avisos?** `ExpiredToken` quiere decir que venció la sesión del lab: renovar las credenciales y volver a generar el plan.
 
@@ -85,8 +85,10 @@ Si el plan de un despliegue muestra más que eso, alguien cambió algo a mano en
 
 ## Cómo probarlo
 
+**Pendiente:** todavía no se probó en Dev.
+
 En Dev, **prendido** (pausado, el plan trae además los `desired_count`):
 
 1. Plan con el SHA del último apply (`terraform output -raw image_tag`): tiene que dar `No changes.`.
 2. Plan con otro SHA publicado: tiene que dar lo de la primera fila de "Los planes típicos".
-3. Plan con `-var=db_instance_class=db.t4g.small`, sin aplicarlo: la base en `~`. Sirve para practicar leer un cambio sobre la base sin tocarla.
+3. Plan con `"-var=db_instance_class=db.t4g.small"`, sin aplicarlo: la base en `~`. Sirve para practicar leer un cambio sobre la base sin tocarla.

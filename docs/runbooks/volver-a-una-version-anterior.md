@@ -39,19 +39,22 @@ Los comandos van en Git Bash. En PowerShell 5.1, los argumentos con punto sin co
    terraform output -raw cluster_name   # tiene que decir tero-<ambiente>
    ```
 
-5. **Si es Dev y está pausado** (los servicios en 0 y la base parada, ver el README de `infra/`, "Qué queda prendido"), arrancar la base primero. Con la base parada, los servicios no arrancan, el circuit breaker corta y el apply falla, aunque la imagen ande:
+5. **Si es Dev y está pausado** (los servicios en 0 y la base parada, ver el README de `infra/`, "Qué queda prendido"), arrancar la base primero. Con la base parada, los servicios no arrancan, el circuit breaker corta y el apply falla, aunque la imagen ande. Antes, mirá en qué estado está: si dice `stopping` (por ejemplo, porque el CD acaba de pausar Dev), esperá a que diga `stopped`, porque recién ahí se puede arrancar:
 
    ```bash
-   aws rds start-db-instance --db-instance-identifier tero-dev
+   aws rds describe-db-instances --db-instance-identifier tero-dev --query 'DBInstances[0].DBInstanceStatus' --output text
+   aws rds start-db-instance --db-instance-identifier tero-dev   # solo si dice stopped
    aws rds wait db-instance-available --db-instance-identifier tero-dev
    ```
 
 ## Primeros minutos: qué SHA está y cuál estaba
 
-Qué corre ahora, en cada servicio, sale de ECS:
+Qué corre ahora sale del servicio, no de la familia de task definitions. Después de un apply, la revisión más nueva de la familia es la del SHA nuevo, aunque el circuit breaker haya vuelto el servicio a la anterior. Primero, la task definition de cada servicio, y después su imagen:
 
 ```bash
-aws ecs describe-task-definition --task-definition "tero-<ambiente>-ui" \
+aws ecs describe-services --cluster "tero-<ambiente>" --services ui catalog carts checkout orders admin \
+  --query 'services[].[serviceName, taskDefinition]' --output table
+aws ecs describe-task-definition --task-definition "tero-<ambiente>-ui:<revisión de arriba>" \
   --query 'taskDefinition.containerDefinitions[0].image' --output text
 ```
 
@@ -59,8 +62,8 @@ aws ecs describe-task-definition --task-definition "tero-<ambiente>-ui" \
 
 El SHA al que volver sale de alguna de estas, en este orden:
 
-1. **El resumen de la última corrida del CD que pasó** en ese ambiente (pestaña Actions, workflow CD): trae el SHA completo y además prueba que Newman pasó con él.
-2. **La revisión anterior de la task definition** en ECS: `aws ecs describe-task-definition --task-definition "tero-<ambiente>-ui:<revisión anterior>"`, con la misma consulta de arriba.
+1. **El resumen de la corrida del CD que desplegó el SHA que rompió** (pestaña Actions, workflow CD): en "SHA del último apply" está el que había antes. O el resumen de la corrida que pasó antes de esa, que además prueba que Newman pasó con él. Si el plan con ese SHA da `No changes.`, ese SHA es el que ya corre, no el anterior.
+2. **La revisión anterior de la task definition** en ECS. El aviso de memoria de la Lambda trae la que corre como `familia:revisión`. Las anteriores se listan con `aws ecs list-task-definitions --family-prefix "tero-<ambiente>-ui" --status INACTIVE --sort DESC --max-items 3`, y cada una se mira con la misma consulta de arriba. Si AWS ya no la muestra, queda la fuente 3.
 3. **El historial de `main`:** `git log --first-parent --format='%H %s' origin/main`. Como el CD se dispara a mano, el merge anterior no es necesariamente el que estaba desplegado. Para completar un SHA corto: `git rev-parse <corto>`.
 
 El aviso de la Lambda de alertas sirve para saber qué corre y desde cuándo (trae el SHA que rompió, recortado a 7 caracteres), no cuál estaba antes. Terraform y el CD piden el SHA completo, de 40 caracteres.
@@ -77,7 +80,7 @@ done
 
 ### Con el CD
 
-Si el apply o Newman fallaron durante una corrida del CD y el ambiente ya tenía otro SHA, el CD ya volvió solo: el resumen de la corrida lo dice ("Rollback a ... hecho, y Newman pasa"). No hay nada más que hacer, salvo buscar la causa. En Test y Prod, que se crean de cero en cada corrida, no hay rollback: el job falla y el ambiente se destruye.
+Si el apply o Newman fallaron durante una corrida del CD y el ambiente ya tenía otro SHA, el CD ya volvió solo: el resumen de la corrida lo dice ("Rollback a ... hecho, y Newman pasa"). No hay nada más que hacer, salvo buscar la causa. Si el SHA al que volvió tampoco pasa, la corrida queda en rojo: seguí a mano. En una corrida normal, Test y Prod se crean de cero, así que no hay rollback: el job falla y el ambiente se destruye. Un Test o un Prod que quedó de una corrida con `mantener_test` o `mantener_prod`, como el de la defensa, sí tiene otro SHA, y ahí el CD vuelve a ese.
 
 Para volver a mano con el CD (Actions > CD > Run workflow), con el SHA anterior. Necesita los secrets de una sesión vigente, que carga Nacho (README, "Entrega continua (CD)"):
 
@@ -96,10 +99,10 @@ terraform plan "-var-file=envs/<ambiente>.tfvars" "-var=image_tag=<SHA anterior>
 
 - `tero-<ambiente>` en los recursos: si no, el `init` es de otro ambiente.
 - Las seis task definitions **reemplazadas** (`-/+`): cada una pasa a una revisión nueva con la imagen del SHA anterior.
-- Los seis servicios **actualizados en el lugar** (`~`), con la task definition nueva.
+- Los seis servicios **actualizados en el lugar** (`~`), con la task definition nueva. En Dev pausado, además, con `desired_count` de 0 a lo del `.tfvars`.
 - `Plan: 6 to add, 6 to change, 6 to destroy.` y, abajo, `Changes to Outputs:` con `~ image_tag`.
 - **Nada más.** Si aparece la base, Redis, un secreto o el ALB, no es un rollback: frená y averiguá por qué.
-- Si aparecen las suscripciones por mail (`aws_sns_topic_subscription.email[...]`) en `-` o en `+`, es por `alarmas.auto.tfvars`, no por el rollback: frená y conseguí el archivo antes de aplicar.
+- Si aparecen las suscripciones por mail (`aws_sns_topic_subscription.email[...]`) en `-` o en `+`, es por `alarmas.auto.tfvars`, o porque el secret `ALARM_EMAILS` del CD no tiene los mismos mails, no por el rollback: frená y conseguí el archivo antes de aplicar.
 
 ```bash
 terraform apply rollback.tfplan
@@ -121,7 +124,12 @@ En Prod, el despliegue levanta tareas nuevas antes de bajar las viejas: con Dev 
 
 2. Newman pasa contra la tienda, desde la raíz del repo (README de `tests/newman`, "Contra un ambiente de AWS").
 3. La alarma que sonó vuelve a OK en unos minutos.
-4. **Si es Dev**, pausarlo al terminar, desde la raíz del repo: `bash scripts/cd/pausar.sh`.
+4. **Si es Dev**, pausarlo al terminar, desde la raíz del repo y con las credenciales exportadas en la terminal, porque los contenedores no ven `~/.aws` (README de `infra/`, "Qué queda prendido"):
+
+   ```bash
+   eval "$(aws configure export-credentials --format env)"
+   bash scripts/cd/pausar.sh
+   ```
 
 ## Qué no hacer
 
@@ -136,6 +144,8 @@ En Prod, el despliegue levanta tareas nuevas antes de bajar las viejas: con Dev 
 - Si se desplegó a mano, avisar al equipo: la próxima corrida del CD va a mostrar este SHA como "SHA del último apply".
 
 ## Cómo probarlo
+
+**Pendiente:** todavía no se probó en Dev.
 
 En Dev, prendido y con dos SHAs publicados:
 

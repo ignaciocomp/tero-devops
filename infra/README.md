@@ -206,12 +206,7 @@ Automatizarlo es el #23.
 
 ### 3. Volver a una versión anterior
 
-Se aplica con el SHA que estaba antes:
-
-```bash
-terraform output image_tag        # el SHA desplegado ahora
-terraform apply -var-file=envs/dev.tfvars -var="image_tag=<SHA anterior>"
-```
+Está en el runbook [Volver a una versión anterior](../docs/runbooks/volver-a-una-version-anterior.md): qué SHA corre y cuál estaba, cómo volver con el CD o a mano, qué tiene que mostrar el plan antes de aplicar y cómo verificar. `terraform output image_tag` es el SHA del último apply, aunque haya fallado: no prueba que sea el que corre.
 
 No se restaura una versión vieja del estado: el estado quedaría describiendo recursos que ya no son así, y el próximo `apply` podría dejar recursos huérfanos.
 
