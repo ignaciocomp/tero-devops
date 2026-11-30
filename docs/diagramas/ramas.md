@@ -32,7 +32,7 @@ gitGraph
 ## Ciclo de vida de una rama
 
 ```mermaid
-flowchart LR
+flowchart TB
   A["git switch -c tipo/descripcion<br/>desde main actualizada"] --> B["Commits<br/>(Conventional Commits)"]
   B --> C["Push y PR<br/>con la plantilla"]
   C --> D{"Revisión de la<br/>otra persona"}

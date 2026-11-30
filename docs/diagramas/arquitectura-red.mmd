@@ -28,5 +28,5 @@ flowchart TB
   alb -->|ui y admin| servicios
   externos -.->|al arrancar cada tarea| servicios
   servicios <-->|entre servicios| albint
-  servicios -->|"SQL con TLS"| rds
-  servicios -->|"rediss://"| redis
+  servicios -->|"catalog, carts, orders<br/>y admin: SQL con TLS"| rds
+  servicios -->|"checkout:<br/>rediss://"| redis

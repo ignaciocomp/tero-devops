@@ -25,7 +25,8 @@ flowchart TB
   pr --> frenan & paralelo
   secretos & sast & deps --> build --> trivy --> pruebas --> publicar --> resumen
   infra & lambda --> resumen
-  resumen -->|"checks en verde<br/>y 1 aprobación"| proteccion --> merge
+  resumen --> proteccion
+  proteccion -->|"checks en verde<br/>y 1 aprobación"| merge
 
   classDef seguridad fill:#fde2e2,stroke:#b42318,color:#1f1f1f
   class secretos,sast,deps,trivy seguridad

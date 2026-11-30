@@ -28,5 +28,5 @@ flowchart TB
   devapply --> pausar
   devapply -->|pasa| testapply --> destruirT
   testapply -->|pasa| aprobacion --> prodapply --> destruirP
-  devapply -.->|falla| rollback --> rojo
+  devapply -.->|"falla, con<br/>otro SHA"| rollback --> rojo
   testapply & prodapply -.->|"falla: sin rollback"| rojo
