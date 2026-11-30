@@ -53,11 +53,12 @@ Fuente: [`cd.mmd`](cd.mmd). Detalle en `.github/workflows/cd.yml` y el ADR 0007.
 - Se dispara a mano con un SHA de `main`. Primero verifica que ese SHA haya pasado el CI y que las seis imágenes estén en GHCR.
 - Lo despliega en Dev, Test y Prod, con Newman como gate después de cada uno. Prod pide aprobación.
 - Si el apply o Newman fallan y el ambiente ya tenía otro SHA, vuelve a ese SHA, lo prueba y no sigue. Si el ambiente se creó en esta corrida, el job falla y el ambiente se destruye. En una corrida normal, solo Dev tiene un SHA anterior.
-- Al final, Dev se pausa (antes arranca la base, si estaba parada) y Test y Prod se destruyen.
+- Dev arranca la base si estaba parada, despliega y al terminar se pausa (salvo con `pausar_dev` desmarcado). Test y Prod se destruyen al final (salvo con `mantener_test` o `mantener_prod`).
+- Lo que hace falta para correrlo está en el README, en "Entrega continua (CD)".
 
 ## Ramas
 
-Los diagramas de [ramas.md](ramas.md), exportados para el PDF: [`ramas-historia.png`](ramas-historia.png) (la historia real de `main`) y [`ramas-ciclo.png`](ramas-ciclo.png) (el ciclo de vida de una rama). Sus fuentes (`ramas-historia.mmd` y `ramas-ciclo.mmd`) son copias de los bloques de `ramas.md`: si cambia uno, cambia el otro.
+Los diagramas de [ramas.md](ramas.md), exportados para el PDF: [`ramas-historia.png`](ramas-historia.png) (los tres primeros PRs de `main`, como quedaron en la historia) y [`ramas-ciclo.png`](ramas-ciclo.png) (el ciclo de vida de una rama). Sus fuentes (`ramas-historia.mmd` y `ramas-ciclo.mmd`) son copias de los bloques de `ramas.md`: si cambia uno, cambia el otro.
 
 ## Cómo se regeneran las imágenes
 
