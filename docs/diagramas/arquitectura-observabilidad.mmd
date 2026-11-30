@@ -15,9 +15,9 @@ flowchart TB
   snsA["SNS alarmas"]
   lambda["Lambda alertas<br/>aviso con contexto"]
 
-  subgraph resp["Alarmas de respaldo"]
-    aerr["alertas-errores<br/>la Lambda falló"]
-    asin["alarmas-sin-entregar<br/>no le llegó"]
+  subgraph resp["Respaldo, sin la Lambda"]
+    aerr["alertas-<br/>errores<br/>la Lambda falló"]
+    asin["alarmas-<br/>sin-entregar<br/>no le llegó"]
   end
 
   snsB["SNS avisos"]
@@ -26,11 +26,12 @@ flowchart TB
   alb -.->|AWS/ApplicationELB| a5xx
   ecs -.->|AWS/ECS| amem
   ecs -.->|logs| logs
-  alb & ecs -.-> dash
+  logs -.->|con las métricas| dash
   a5xx & amem --> snsA --> lambda
-  lambda -.->|"lee ECS<br/>y los logs"| logs
-  lambda -->|aviso, o el evento<br/>crudo si falla| snsB
+  lambda -.->|"lee servicios<br/>y tareas"| ecs
+  lambda -.->|lee errores| logs
+  lambda -->|aviso, o el<br/>evento crudo| snsB
   lambda -.->|AWS/Lambda| aerr
   snsA -.->|AWS/SNS| asin
-  aerr & asin -->|sin la Lambda| snsB
+  aerr & asin --> snsB
   snsB --> mails
