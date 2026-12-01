@@ -3,7 +3,7 @@
 - **Tablero:** [Tero - Obligatorio DevOps](https://github.com/users/ignaciocomp/projects/2), un GitHub Project con dos vistas: Tablero (las columnas) y Tabla (cada issue con su columna, responsable y etiquetas).
 - **Visibilidad:** privado al 2026-11-28. Lo ven los dos integrantes; para cualquier otra persona, el link da 404. Por eso la evidencia es lo que queda en el repo: las [capturas](#capturas) y la [evolución](#evolución-del-tablero) de este documento.
 - **Referencias:** los #N son issues y PRs de este repo. Dentro de un archivo, GitHub no los convierte en links: se abren en `https://github.com/ignaciocomp/tero-devops/issues/N`, que lleva al PR cuando el número es de un PR.
-- **Datos al:** 2026-11-30 23:34, hora de Uruguay. Se regeneran con [`scripts/historial-tablero.sh`](../../scripts/historial-tablero.sh), como se explica en [de dónde salen los datos](#de-dónde-salen-los-datos).
+- **Datos al:** 2026-12-01 00:04, hora de Uruguay. Se regeneran con [`scripts/historial-tablero.sh`](../../scripts/historial-tablero.sh), como se explica en [de dónde salen los datos](#de-dónde-salen-los-datos).
 
 ## Cómo trabajamos
 
@@ -90,7 +90,7 @@ El estado en un momento dado sale de repetir los eventos hasta ese minuto. Como 
 Para regenerarlo todo:
 
 ```bash
-bash scripts/historial-tablero.sh "2026-11-22 19:30" "2026-11-22 23:59" "2026-11-23 23:59" "2026-11-26 23:59" "2026-11-28 16:20" "2026-11-28 16:21" "2026-11-28 18:30" "2026-11-28 22:18" "2026-11-30 23:26" "2026-11-30 23:27"
+bash scripts/historial-tablero.sh "2026-11-22 19:30" "2026-11-22 23:59" "2026-11-23 23:59" "2026-11-26 23:59" "2026-11-28 16:20" "2026-11-28 16:21" "2026-11-28 18:30" "2026-11-28 22:18" "2026-11-30 23:26" "2026-11-30 23:27" "2026-12-01 00:04"
 ```
 
 - Solo lee: no mueve tarjetas ni toca issues.
@@ -114,7 +114,8 @@ Las columnas son lo que mostraba el tablero en cada momento. "Cerrados" es el tr
 | 2026-11-28 18:30, primera captura | 19 | 3 | 7 | 11 | 40 | 11 | — |
 | 2026-11-28 22:18, con el #51 y el #54 mergeados | 19 | 7 | 1 | 13 | 40 | 13 | — |
 | 2026-11-30 23:26, antes de ponerlo al día | 18 | 8 | 1 | 13 | 40 | 22 | #15, #17, #21, #23, #26, #29, #31, #32 y #33 |
-| 2026-11-30 23:27, al día | 10 | 7 | 1 | 22 | 40 | 22 | — |
+| 2026-11-30 23:27, con los cerrados en Hecho | 10 | 7 | 1 | 22 | 40 | 22 | — |
+| 2026-12-01 00:04, al día | 10 | 8 | 0 | 22 | 40 | 22 | — |
 
 - **22/11, inicio.** El tablero se armó una semana después del primer PR. Entre las 19:24 y las 19:28 entraron 36 issues, del #5 al #40: 3 en Hecho, 6 En curso, 1 En revisión y 26 Por hacer. Los #5, #6 y #7 entraron directo a Hecho y se cerraron a mano en el mismo minuto: son el trabajo de los PRs #1, #2 y #3, del 15 al 20/11, y cada uno lo dice en un comentario. En curso quedaron el #8, el propio tablero, y del #10 al #14, que iban en el #41, todavía sin abrir. En revisión, el #9, con el #4 ya abierto.
 - **22/11, 19:47.** Se abre el #41 y sus seis tarjetas (#10 a #14 y #22) pasan a En revisión en el mismo minuto. Hasta acá el tablero estaba al día.
@@ -125,10 +126,11 @@ Las columnas son lo que mostraba el tablero en cada momento. "Cerrados" es el tr
 - **28/11, 18:15 y 18:19.** El #19 y el #16 pasan a En revisión, al abrirse sus PRs (#51 y #54). A las 18:20 se mergea el #43, una de las partes del #24: su tarjeta sigue En revisión, porque falta la parte de CloudWatch, que llega con el #44.
 - **28/11, 18:30.** La primera captura, con el tablero al día: 19 Por hacer, 3 En curso, 7 En revisión y 11 Hecho.
 - **28/11, de 18:33 a 18:44.** El #8 pasa a En revisión, con el #53 abierto. Se mergean el #44 (18:36) y el #46 (18:43), pero sus issues siguen abiertos hasta probarlos en AWS: el #15, el #17, el #24, el #27 y el #28 vuelven a En curso.
-- **28/11, 22:17 y 22:18.** Se mergean el #51 y el #54, GitHub cierra el #19 y el #16, y sus tarjetas pasan a Hecho al minuto. El #29 pasa a En curso a las 22:21, y a En revisión a las 23:00, con el #56 abierto.
-- **29/11, 11:21.** Con el #56 mergeado (08:05), el #29 vuelve a En curso: el issue sigue abierto hasta probar la Lambda en Dev.
-- **Del 29/11 a las 11:21 al 30/11 a las 23:26, ningún movimiento.** Es más de un día y medio. En ese lapso se abrieron y se mergearon diez PRs, del #57 al #66, y se cerraron nueve issues: el #33 con el #63 (30/11 13:20), el #26 a mano (17:13) y siete con el #65 (22:40). Las tarjetas quedaron donde estaban, como entre el 22 y el 28/11.
-- **30/11, 23:27.** Se mueven 12 tarjetas en un minuto: las nueve cerradas pasan a Hecho, y el #30, el #34 y el #35, que tienen la documentación hecha y falta probarla, a En curso.
+- **28/11, 22:17 y 22:18.** Se mergean el #51 y el #54, GitHub cierra el #19 y el #16, y sus tarjetas pasan a Hecho al minuto. El #29 pasa a En curso a las 22:21, y a En revisión a las 23:00, con el #56 abierto. A las 22:37 se mergea el #53, que no cierra el #8: su "Hecho cuando" pide la captura de inicio. La tarjeta tendría que volver a En curso, como las del #44 y el #46, pero queda En revisión.
+- **29/11, 11:21.** Con el #56 mergeado (08:05), el #29 vuelve a En curso: el issue sigue abierto hasta probar la Lambda en Dev. Las tarjetas del #26, el #31, el #32, el #33 y el #35 siguen en Por hacer, aunque sus PRs, del #57 al #61, están abiertos desde las 08:34 y 08:35.
+- **Del 29/11 a las 11:21 al 30/11 a las 23:26, ningún movimiento.** Es más de un día y medio. En ese lapso se mergearon diez PRs, del #57 al #66, y se abrieron cinco, del #62 al #66. Se cerraron nueve issues: el #33 con el #63 (30/11 13:20), el #26 a mano (17:13) y siete con el #65 (22:40). Las tarjetas quedaron donde estaban, como entre el 22 y el 28/11.
+- **30/11, 23:27.** Se mueven 12 tarjetas en un minuto: las nueve cerradas pasan a Hecho, y el #30, el #34 y el #35, que tienen la documentación hecha y falta probarla, a En curso. El #8 sigue En revisión, sin PR abierto.
+- **1/12, 00:04.** El #8 vuelve a En curso: el issue sigue abierto hasta resolver la captura de inicio. Con eso, el tablero queda al día: 10 Por hacer, 8 En curso, ninguna En revisión y 22 Hecho.
 
 ### El atraso de cada tarjeta
 
@@ -155,12 +157,13 @@ El 30/11 se repitió, más corto. El atraso corre igual que arriba, desde la ape
 | #35 | Se abrió el #58, los runbooks de infraestructura: 29/11 08:34. Se mergeó esa noche, y falta probarlos | Por hacer | En curso | 1 día y 15 h |
 | #21, #30 y #34 | Se abrió el #65, con el informe de calidad (`Closes #21`), el README de la nube y los runbooks de CI y seguridad (`Refs #30` y `Refs #34`): 30/11 17:33 | Por hacer | Hecho el #21. En curso el #30 y el #34, que falta probar | 6 h |
 | #15, #17, #23 y #29 | Se abrió el #65, que los cierra: 30/11 17:33. Se mergeó a las 22:40 | En curso | Hecho | 6 h |
+| #8 | Se mergeó el #53, y el issue siguió abierto: 28/11 22:37 | En revisión | En curso, recién el 1/12 a las 00:04 | 2 días y 1 h y media |
 
-La regla de los responsables no alcanzó: entre el 29 y el 30/11, ninguno de los dos movió las tarjetas de los PRs que abrió o mergeó. Al 30/11, todas las altas y los cambios de columna siguen siendo de la misma cuenta.
+La regla de los responsables no alcanzó: ninguno de los dos movió las tarjetas al mergear el #53, al abrir o mergear los PRs del #57 al #65, ni al cerrar a mano el #26, y quedaron como estaban hasta el 30/11 a las 23:27 (el #8, hasta el 1/12 a las 00:04). Al 1/12, todas las altas y los cambios de columna siguen siendo de la misma cuenta.
 
 ### PRs y sus fechas
 
-Estado al 30/11 23:34.
+Estado al 1/12 00:04.
 
 | PR | Qué trae | Abierto | Mergeado | Issues |
 |---|---|---|---|---|

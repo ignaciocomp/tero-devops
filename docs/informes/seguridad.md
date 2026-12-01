@@ -25,7 +25,7 @@ Con las reglas por defecto, Gitleaks no encuentra nada en el historial. Eso es e
 
 Por eso `.gitleaks.toml` suma seis reglas propias:
 - una clave con `password` o `secret` y un valor literal en `docker-compose*.yml` o `.env.example`;
-- una contraseña literal de Redis (`requirepass` o `masterauth`) en compose o en un `redis.conf`, donde la clave va separada por un espacio y la regla anterior no la ve;
+- una línea `requirepass` o `masterauth` de Redis con valor literal, en un `redis.conf` o en el `configs` del compose, donde la clave va separada por un espacio y la regla anterior no la ve. Un `--requirepass` en el `command` del compose no lo ve ninguna de las reglas propias;
 - un valor por defecto literal en TypeScript o JavaScript (`process.env.X_PASSWORD || 'admin'`);
 - en Go, un default literal en `getenv("X_PASSWORD", "valor")`;
 - en Go, un default literal en un tag `env:"X_PASSWORD,default=valor"`;
