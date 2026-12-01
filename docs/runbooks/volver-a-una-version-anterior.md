@@ -145,6 +145,9 @@ En Prod, el despliegue levanta tareas nuevas antes de bajar las viejas: con Dev 
 
 ## Cómo probarlo
 
-**Con el CD, probado el 2026-11-30:** la corrida 46468389939, con `probar_rollback`, hizo fallar a propósito el gate de Dev con `a9e93bb` (0 de 12), volvió a `6fce202`, el SHA que había dejado la corrida anterior (46466863506, con `pausar_dev` desmarcado), y Newman pasó 12 de 12.
+**Con el CD, probado en Dev el 2026-11-30** ([la corrida](https://github.com/ignaciocomp/tero-devops/actions/runs/46468389939)): el gate falló a propósito con `a9e93bb`, el CD volvió solo a `6fce202` y Newman pasó, 12 de 12 (ADR 0007, "Primeras corridas"). **A mano, pendiente:** todavía no se probó en Dev.
 
-**Pendiente: el camino a mano.** En Dev, prendido y con dos SHAs publicados: desplegar el SHA nuevo, después seguir "A mano, con Terraform" con el anterior, y verificar.
+En Dev, prendido y con dos SHAs publicados:
+
+- **Con el CD:** una corrida con `probar_rollback` y un SHA distinto del que tiene Dev. El gate falla a propósito y el CD vuelve solo al que estaba (ADR 0007). Si justo antes corrió otra que pausó Dev, el CD espera a que la base termine de pararse y la arranca: conviene correr la anterior con `pausar_dev` desmarcado.
+- **A mano:** desplegar el SHA nuevo, después seguir "A mano, con Terraform" con el anterior, y verificar.

@@ -61,7 +61,7 @@ infra/
 
 ### A favor
 
-- Un ambiente se levanta de cero con el mismo código y las mismas versiones. El CD lo hace en cada corrida con Test y Prod: el 2026-11-30, la corrida 46469940431 creó Test y Prod de cero, y Newman pasó en los dos.
+- Un ambiente se levanta de cero con el mismo código y las mismas versiones. El CD lo hace en cada corrida con Test y Prod: el 2026-11-30 creó los dos de cero, en tres fases, y los destruyó al final (ADR 0007, "Primeras corridas").
 - El diff de un PR muestra cualquier diferencia entre ambientes, porque está en un `.tfvars`.
 - Leer el estado no da ninguna clave.
 - Los errores de configuración se ven en el CI, sin credenciales ni costo.
@@ -70,6 +70,6 @@ infra/
 
 - **Hay que hacer `init -reconfigure` al cambiar de ambiente.** Si no, el plan apunta al estado del ambiente anterior. Que el plan diga `tero-<ambiente>` no lo detecta, porque los nombres salen del `.tfvars`: lo delatan los valores de antes, que son de otro ambiente, y reemplazos que no esperabas. Después del `init`, `terraform output -raw cluster_name` dice a qué estado apunta (runbook [interpretar un terraform plan](../runbooks/interpretar-terraform-plan.md)).
 - **Las claves write-only se pueden desparejar.** Si un apply escribe solo la base o solo el secreto (un reemplazo, un apply cortado), quedan con claves distintas. Se arregla subiendo la versión de la clave (README de `infra/`).
-- **El primer apply de un ambiente va en tres fases**, porque RDS crea solo la base `orders`. El CD las hace solo, como con Test y Prod en la corrida 46469940431; a mano, están en el README de `infra/`.
+- **El primer apply de un ambiente va en tres fases**, porque RDS crea solo la base `orders`. El CD las hace solo, como hizo con Test y Prod el 2026-11-30 (ADR 0007, "Primeras corridas"); a mano, están en el README de `infra/`.
 - **Un apply cortado deja el lock tomado y el estado en `errored.tfstate`.** Con sesiones de 4 horas pasa. El arreglo está en el README de `infra/`.
 - **El bucket del estado vive en el lab de una persona.** Si ese lab se resetea, el estado se pierde con los ambientes (ADR 0005).
