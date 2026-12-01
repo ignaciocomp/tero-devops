@@ -53,7 +53,7 @@ alarmas de CloudWatch ──> SNS tero-<amb>-alarmas ──> Lambda tero-<amb>-a
 | Métrica y valor | La métrica del `Trigger` (o el `Label` de la expresión, en la de 5xx) y el dato más nuevo del motivo. Con `set-alarm-state` no hay datos: "sin dato" |
 | SHA y despliegue | `ecs:DescribeServices` del servicio (o de los seis, en una sola llamada) y `ecs:DescribeTaskDefinition` del despliegue PRIMARY: el tag de la imagen es el SHA del commit ([ADR 0003](0003-ci-y-quality-gates.md)). Si los servicios corren SHAs distintos (por ejemplo, después de que el circuit breaker volvió atrás uno solo), cada línea dice el suyo |
 | Tareas detenidas | Solo en las de memoria: `ecs:ListTasks` y `ecs:DescribeTasks` de las tareas que ECS detuvo en la ventana, con el motivo (`OutOfMemoryError`, exit 137) |
-| Últimos errores | `logs:FilterLogEvents` con `{ $.level = "error" }` y `startFromHead=false` (los más nuevos primero), de 15 minutos antes del cambio a 1 minuto después. Los 5 más nuevos del servicio, o de los seis en la de 5xx. De una traza de Python, como las que registra carts, va la excepción: en 200 caracteres, el principio de la traza no dice nada |
+| Últimos errores | `logs:FilterLogEvents` con `{ $.level = "error" }` y `startFromHead=false` (los más nuevos primero), de 15 minutos antes del cambio a 1 minuto después. Si el SDK no conoce `startFromHead`, repite la búsqueda sin él, de los más viejos a los más nuevos, y se queda con los últimos. Los 5 más nuevos del servicio, o de los seis en la de 5xx. De una traza de Python, como las que registra carts, va la excepción: en 200 caracteres, el principio de la traza no dice nada |
 | Links | El runbook que ya trae la descripción de la alarma, el dashboard, Logs Insights con la consulta, los grupos y el rango cargados, y la alarma en la consola |
 
 En ALARM va todo. Al volver a OK van el valor y los links, y en las de memoria, también ECS y las tareas detenidas: ese OK puede ser la tarea que ECS acaba de matar. Así se tapa parte del primer hueco de la revisión del #46 sin sumar EventBridge.
@@ -146,7 +146,7 @@ El aviso no lleva secretos, porque los logs no los llevan (la prueba de humo lo 
 
 ### Pruebas
 
-- **El handler:** 41 pruebas de pytest con botocore Stubber, que valida cada parámetro y cada respuesta contra el modelo de la API. Corren en `python:3.13.18-slim-trixie` fijada por digest, con boto3 y botocore 1.43.127, las versiones de `public.ecr.aws/lambda/python:3.13`. Las dependencias van con versión y hash en `serverless/alertas/tests/requirements.txt`, que se llama así para que Trivy `fs` lo escanee.
+- **El handler:** 42 pruebas de pytest con botocore Stubber, que valida cada parámetro y cada respuesta contra el modelo de la API. Corren en `python:3.13.18-slim-trixie` fijada por digest, con boto3 y botocore 1.43.127, las versiones de `public.ecr.aws/lambda/python:3.13`. Las dependencias van con versión y hash en `serverless/alertas/tests/requirements.txt`, que se llama así para que Trivy `fs` lo escanee.
 - **Terraform:** `infra/tests/alertas.tftest.hcl`, con providers simulados: los dos caminos de IAM, el cableado (los tópicos, la suscripción, el permiso, `on_failure` y las alarmas de respaldo), la función con su grupo de logs, el interruptor y el dashboard.
 - **El CI:** un job nuevo, `Lambda de alertas (pytest)`, en paralelo con los demás. No lo esperan `imagenes` ni `publicar`, porque la Lambda no es una imagen.
 
@@ -168,10 +168,12 @@ El 28/11 se corrió el simulador de IAM sobre `voclabs` (el rol con el que aplic
 | La confianza de `LabRole` | Incluye `lambda.amazonaws.com` y `events.amazonaws.com` |
 | `LabRole`: `logs:CreateLogStream`, `logs:PutLogEvents` y `sns:Publish` | Permitidas |
 
-Faltaba esto, que se simulaba antes del primer apply (los comandos están en el README de [`serverless/alertas`](../../serverless/alertas/README.md#antes-del-primer-apply)). El primer apply en Dev, el 2026-11-30 (46466863506), creó y leyó la función y su configuración asíncrona sin que el lab negara nada. No usó `Put`/`DeleteFunctionConcurrency`, que entran solo con el interruptor, ni lo que lee la función con `LabRole`:
+Faltaba esto, que se simulaba antes del primer apply (los comandos están en el README de [`serverless/alertas`](../../serverless/alertas/README.md#antes-del-primer-apply)):
 
 - **Con `voclabs`, lo que el provider usa al leer y actualizar la función:** `ListVersionsByFunction` y `GetFunctionCodeSigningConfig` (en cada lectura), `GetPolicy`, `ListTags`, `UntagResource`, `UpdateFunctionConfiguration`, `Put`/`Get`/`Update`/`DeleteFunctionEventInvokeConfig` y `Put`/`DeleteFunctionConcurrency`. Si se niega `ListVersionsByFunction` o `GetFunctionCodeSigningConfig`, la función se crea pero no se puede leer, queda *tainted* y Terraform no la puede manejar: hay que frenar y replantear. Si se niega algo de la configuración asíncrona, va el plan B.
 - **Con `LabRole`, lo que lee la función:** `logs:FilterLogEvents` en los seis grupos y `ecs:DescribeServices`, `ListTasks`, `DescribeTasks` y `DescribeTaskDefinition`. Si se niega `FilterLogEvents`, se pasa a Logs Insights (`StartQuery` y `GetQueryResults`), si están permitidas: sin logs, el aviso no cumple el "Qué" del issue.
+
+El primer apply en Dev, el 2026-11-30 (46466863506), creó y leyó la función y su configuración asíncrona sin que el lab negara nada. No usó `Put`/`DeleteFunctionConcurrency`, que entran solo con el interruptor, ni lo que lee la función con `LabRole`.
 
 **Plan B**, que no hizo falta (el lab no negó la configuración asíncrona, y la Lambda anduvo en Dev el 2026-11-30): los mails quedan suscriptos a los dos tópicos. El mail de CloudWatch, en alarmas, es el respaldo que no depende de la Lambda, y avisos trae el contexto. Son dos mails por cambio de estado, pero desaparecen `on_failure`, la alarma sin-entregar, el interruptor y la mudanza de las suscripciones. La alarma de errores se queda.
 
@@ -202,13 +204,14 @@ Como dice el ADR 0005, el simulador evalúa las políticas, y una cuota o un lí
 - **Un módulo `infra/modules/lambda-alertas`.**
   - En contra: ver "Dónde va cada cosa". Tendría sentido con varias funciones de la misma forma.
 - **Empaquetar boto3 en el zip**, como recomienda AWS para fijar la versión.
-  - En contra: unos 15 MB y un paso de build. Las pruebas corren con la misma versión que el runtime de hoy.
+  - A favor: la función correría con el botocore de las pruebas. El del runtime de AWS puede ser anterior: el 2026-11-30 no conocía `startFromHead` (ver "Evidencia").
+  - En contra: unos 15 MB y un paso de build, y el caso que se vio en Dev ya lo cubre el reintento sin `startFromHead`.
 - **Una DLQ de SQS** para la función o para la suscripción.
   - En contra: guarda el evento en una cola que nadie mira, y la cola necesita su propia alarma. `on_failure` a avisos lo manda por mail.
 - **Reservar concurrencia** (de 2 a 5), como tope de costo ante un loop.
   - En contra: el loop ya es imposible, y en el lab reservar puede hacer fallar el apply.
-- **Reintentar sin `startFromHead`** si el SDK no lo conociera.
-  - En contra: el runtime administrado solo avanza de versión, y el de hoy (botocore 1.43.127) ya lo conoce. Si pasara, el error se captura como cualquier falla de contexto y el aviso lo dice.
+- **No reintentar sin `startFromHead`**, y que el error quede como cualquier falla de contexto. Fue la decisión hasta el 2026-11-30.
+  - En contra: el runtime de AWS puede traer un botocore anterior al de las pruebas, y entonces el aviso sale sin los logs. Pasó en Dev el 2026-11-30 (ver "Evidencia").
 
 ## Consecuencias
 
@@ -221,14 +224,14 @@ Como dice el ADR 0005, el simulador evalúa las políticas, y una cuota o un lí
 
 ### En contra, o a tener en cuenta
 
-- **Hay que reconfirmar los mails** en cada ambiente, una vez, porque las suscripciones cambian de tópico. Hasta que alguien confirma, no llega ningún aviso. La demo empieza por mirar eso.
+- **Hay que confirmar los mails** en cada ambiente nuevo: en Dev, una vez, y en Test y Prod, cada vez que el CD los crea. Hasta que alguien confirma, no llega ningún aviso. La demo empieza por mirar eso.
 - **En el lab, la función corre con `LabRole`**, que tiene permisos casi de consola. La entrada es solo el tópico de las alarmas (el permiso tiene `source_arn`), el código no ejecuta nada de lo que recibe y la salida es un solo tópico. En cuenta propia, el rol tiene solo las ocho acciones.
-- **El SDK es el del runtime, y se actualiza solo.** La línea `arranque` registra las versiones de Python, boto3 y botocore en cada arranque en frío. Las pruebas fijan las de hoy.
+- **El SDK es el del runtime, y se actualiza solo.** La línea `arranque` registra las versiones de Python, boto3 y botocore en cada arranque en frío. Las pruebas fijan las de la imagen `public.ecr.aws/lambda/python:3.13` al 2026-11-28, y el runtime de AWS puede traer otras: en Dev traía un botocore anterior (ver "Evidencia").
 - **El zip se arma en el plan.** Si el apply de un plan guardado corre en otra máquina, el archivo no está y el apply falla. Por eso el CD (#26) planea y aplica en el mismo job ([ADR 0007](0007-cd.md)).
 - **Puede llegar dos veces el mismo aviso.** SNS y Lambda entregan al menos una vez. Deduplicar pide estado (por ejemplo, DynamoDB) para un caso raro. Publicar es lo último que hace la función, así que un reintento rara vez duplica.
 - **El respaldo se lee peor que el mail de antes.** Lo que manda `on_failure` es un JSON: la alarma está en `requestPayload.Records[0].Sns.Message`. El runbook dice cómo leerlo. Ese JSON trae además el `UnsubscribeUrl` de la suscripción de la Lambda: si alguien lo abre, o lo abre un escáner de links del correo, la Lambda queda dada de baja. Lo detecta la alarma sin-entregar con el próximo cambio de estado, y `terraform apply` vuelve a crear la suscripción. El runbook pide no abrir los links del JSON crudo.
 - **La alarma sin-entregar puede dar un falso positivo** si una publicación y su entrega caen en períodos de 5 minutos distintos, o si una métrica llega más tarde que la otra. Se prueba en Dev. Si molesta, se vuelve a mirar solo `NumberOfNotificationsFailed`, y el caso de la suscripción borrada queda escrito como hueco.
-- **El primer apply de un ambiente podía disparar la alarma sin-entregar.** Pasó en Dev el 2026-11-30, con la primera corrida del CD (46466863506): la alarma de 5xx se creó antes que la suscripción de la Lambda, y su primer cambio de estado se publicó sin nadie que lo recibiera. La alarma sin-entregar volvió sola a OK. Como Test y Prod se crean en cada corrida del CD, podía pasar en todas. Desde entonces, las alarmas esperan la suscripción (`depends_on`).
+- **El primer apply de las alarmas en un ambiente podía disparar la alarma sin-entregar.** Pasó en Dev el 2026-11-30, con la primera corrida del CD (46466863506): la alarma de 5xx se creó antes que la suscripción de la Lambda, y su primer cambio de estado se publicó sin nadie que lo recibiera. La alarma sin-entregar volvió sola a OK. Como Test y Prod se crean en cada corrida del CD, podía pasar en todas. Desde entonces, las alarmas esperan la suscripción (`depends_on`).
 - **El tópico avisos es el único punto sin respaldo:** ahí van los avisos, `on_failure` y las dos alarmas de respaldo. Lo maneja Terraform, y cualquier cambio aparece en el plan. Las alarmas se siguen viendo en el dashboard.
 - **Los fixtures de las pruebas** (`tests/eventos/`) salen del esquema documentado del mensaje de CloudWatch, porque cuando se escribieron el #46 todavía no se había aplicado en Dev. Se reemplazan por los mensajes reales que registra `alarma recibida`, con la cuenta anonimizada.
 - **Los logs de la Lambda duran lo que la retención del ambiente** (7 días en Dev). La ejecución de la demo no llega a la defensa: la evidencia queda en capturas, y el runbook tiene un guion de dos minutos para repetirla.
@@ -251,7 +254,7 @@ Medido el 2026-11-28, sin AWS:
 | Qué | Resultado |
 |---|---|
 | pytest en `python:3.13.18-slim-trixie` (el comando del job del CI, con `--user` y el código de solo lectura) | 41 de 41 |
-| pytest en `public.ecr.aws/lambda/python:3.13` (digest `5e8b82c6`), con el boto3 del runtime | 41 de 41. El runtime trae Python 3.13.18 y boto3 y botocore 1.43.127, con `startFromHead` en `FilterLogEvents` y la zona `America/Montevideo` |
+| pytest en `public.ecr.aws/lambda/python:3.13` (digest `5e8b82c6`), con el boto3 de la imagen | 41 de 41. La imagen trae Python 3.13.18 y boto3 y botocore 1.43.127, con `startFromHead` en `FilterLogEvents` y la zona `America/Montevideo` |
 | pytest contra diez cambios a propósito en el handler: la reserva de tiempo (la vieja de 15 s, y sin mirar el tiempo antes de `DescribeTasks`), los decimales del valor, el redondeo al par, los caracteres de control del asunto, el link sin jsurl, los logs sin el salto de línea, con `tenant_id` o con las líneas de botocore, y la traza entera de carts | Los diez fallan, cada uno en su prueba |
 | El handler en el emulador del runtime (RIE, de la misma imagen), con un AWS falso en una red de Docker sin salida a internet | Publica el aviso en avisos, con los logs denegados también. Un `Publish` denegado termina en error, y un evento de avisos no publica. Cada línea de log es un JSON aparte, sin `tenant_id` ni las líneas de botocore |
 | `terraform fmt -check -recursive` y `validate` | Sin cambios y válida |
@@ -262,7 +265,7 @@ Medido el 2026-11-28, sin AWS:
 
 Gitleaks, Semgrep y Trivy, con las mismas imágenes del CI, están en el [informe de análisis estático](../informes/analisis-estatico.md) y en el [informe de seguridad](../informes/seguridad.md#lambda-de-alertas-29).
 
-**Hecho:** el primer apply, con la primera corrida del CD (2026-11-30, ADR 0007): en Dev, y en Test y Prod, que se crearon y se destruyeron. El lab no negó nada.
+**Hecho:** el primer apply, con las primeras corridas del CD (2026-11-30, ADR 0007): en Dev, con la primera, y en Test y Prod, con la primera completa, que los creó y los destruyó. El lab no negó nada.
 
 **Lo que se encontró:** en Dev se forzó la alarma de 5xx con `set-alarm-state`, y la Lambda mandó su aviso a los 2 segundos, pero sin los extractos de los logs: el runtime de Lambda traía un botocore anterior al de las pruebas, y `FilterLogEvents` rechazó `startFromHead`. Desde entonces, si el SDK no conoce ese parámetro, la función repite la búsqueda sin él y se queda con los errores más nuevos. Falta verlo en Dev, con la próxima corrida del CD.
 

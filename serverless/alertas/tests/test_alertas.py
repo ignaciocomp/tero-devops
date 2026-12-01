@@ -540,7 +540,8 @@ def test_una_linea_de_log_con_json_demasiado_anidado_no_frena_el_aviso(stubs, pu
 
 
 def test_un_parametro_que_el_sdk_no_conoce_es_una_falla_de_contexto(stubs, publicados, monkeypatch):
-    # Por ejemplo, startFromHead con un botocore anterior a junio de 2026.
+    # Si el SDK rechaza también la búsqueda sin startFromHead, es una falla de contexto. Un
+    # botocore anterior a junio de 2026 rechaza solo la primera: es la prueba siguiente.
     def falla(**_):
         raise ParamValidationError(report='Unknown parameter in input: "startFromHead"')
 

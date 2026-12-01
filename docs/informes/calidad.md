@@ -53,9 +53,9 @@ La colección hace lo mismo que una persona en la tienda: lista el catálogo, ag
 
 ### pytest de la Lambda: 41 pruebas
 
-- botocore Stubber contesta cada llamada a AWS y la valida contra el modelo de boto3 1.43.127, la versión del runtime. No hacen falta credenciales ni red.
+- botocore Stubber contesta cada llamada a AWS y la valida contra el modelo de boto3 1.43.127, la versión de la imagen `public.ecr.aws/lambda/python:3.13` al 2026-11-28. No hacen falta credenciales ni red.
 - Cubren las alarmas de Tero (9), que el aviso salga aunque falte contexto (9), los mensajes que no son una alarma y el loop (9), los logs de la función (3) y el formato del aviso (11).
-- Corren en `python:3.13.18-slim-trixie`, el mismo Python del runtime, con las dependencias fijas y con hash. Detalle en el [README de la Lambda](../../serverless/alertas/README.md#las-pruebas).
+- Corren en `python:3.13.18-slim-trixie`, el mismo Python de esa imagen, con las dependencias fijas y con hash. Detalle en el [README de la Lambda](../../serverless/alertas/README.md#las-pruebas).
 
 ## Qué no cubren
 
@@ -67,7 +67,7 @@ La colección hace lo mismo que una persona en la tienda: lista el catálogo, ag
 - **La página no se prueba.** Newman llama a `/api/...` a través del proxy de la UI. El JavaScript de `src/ui/public/index.html` no corre en ninguna prueba.
 - **Una prueba de humo es débil.** "La orden del submit quedó guardada" solo mira que la lista de órdenes no sea `[]`. Pasa con cualquier orden anterior, y también con `null`, que es lo que responde orders si falla la consulta a la base. La que de verdad lo comprueba es Newman, que busca la orden por id.
 - **`terraform test` prueba el plan, no el apply.** Con providers simulados no ve los permisos del Learner Lab ni los límites de AWS. Eso recién lo prueba el apply, en el CD.
-- **Las pruebas de la Lambda no ven IAM.** Stubber valida las llamadas contra el modelo de la API, no contra los permisos. Además, los eventos de `tests/eventos/` salen del esquema documentado, no de alarmas reales.
+- **Las pruebas de la Lambda no ven IAM ni el SDK del runtime de AWS.** Stubber valida las llamadas contra el modelo de la API, no contra los permisos ni contra el botocore que corre en AWS: el 2026-11-30, en Dev, ese no conocía `startFromHead`, y el aviso salió sin los logs ([ADR 0006](../adr/0006-lambda-de-alertas.md)). Además, los eventos de `tests/eventos/` salen del esquema documentado, no de alarmas reales.
 - **No hay pruebas de carga ni de rendimiento.** Newman informa el tiempo de respuesta (80 ms de promedio en Dev, en la corrida 46469940431), pero con un solo usuario: no sabemos cuánto aguanta un ambiente con tráfico.
 
 ## Gates de calidad del CI

@@ -176,7 +176,7 @@ Solo en un push a `main`, y si pasaron los gates de seguridad y de imágenes, la
 El workflow [`.github/workflows/cd.yml`](.github/workflows/cd.yml) despliega un SHA de `main` en Dev, Test y Prod, en ese orden. Se dispara a mano (Actions > CD > Run workflow), con las credenciales de una sesión del Learner Lab cargadas en los secrets. Las decisiones están en el [ADR 0007](docs/adr/0007-cd.md).
 
 - **Antes de desplegar**, verifica que el SHA sea de `main`, que su CI haya pasado y que las seis imágenes estén en GHCR: una imagen que no pasó los gates no se promueve.
-- **En cada ambiente**, despliega y corre la colección de Newman contra la tienda. Si el apply o Newman fallan y el ambiente ya tenía otro SHA, vuelve a ese SHA, lo prueba y no sigue. Si el ambiente se creó en esta corrida, el job falla, y el ambiente se destruye (Test y Prod) o se pausa (Dev, salvo con `pausar_dev` desmarcado).
+- **En cada ambiente**, despliega y corre la colección de Newman contra la tienda. Si el apply o Newman fallan y el ambiente ya tenía otro SHA, vuelve a ese SHA, lo prueba y no sigue. Si el ambiente se creó en esta corrida, el job falla, y el ambiente se destruye (Test y Prod, salvo con `mantener_test` o `mantener_prod`) o se pausa (Dev, salvo con `pausar_dev` desmarcado).
 - **Test y Prod se crean en cada corrida**, con el primer apply en tres fases, y **se destruyen al final** para cuidar el crédito. Dev se pausa.
 - **Prod pide aprobación** antes de empezar.
 

@@ -85,7 +85,7 @@ Qué hacer con cada una, cómo leer el mail crudo y cómo apagar la función en 
 
 ## Las pruebas
 
-41 pruebas de pytest con botocore Stubber: cada llamada a AWS tiene su respuesta encolada, y Stubber valida los parámetros y las respuestas contra el modelo de cada API. Una de ellas cambia los clientes por unos lentos, que le descuentan al reloj lo que tarda cada llamada, para probar que publicar siempre tiene su tiempo. No hacen falta credenciales ni red, salvo para instalar las dependencias.
+42 pruebas de pytest con botocore Stubber: cada llamada a AWS tiene su respuesta encolada, y Stubber valida los parámetros y las respuestas contra el modelo de cada API. Una de ellas cambia los clientes por unos lentos, que le descuentan al reloj lo que tarda cada llamada, para probar que publicar siempre tiene su tiempo. No hacen falta credenciales ni red, salvo para instalar las dependencias.
 
 En Windows no hay Python, así que corren en un contenedor, con la misma imagen que el CI. Desde `serverless/alertas`, en Git Bash:
 
@@ -112,7 +112,7 @@ Con el `apply` de `infra/`, como el resto del ambiente: no hay paso de build. Te
 
 - **El código va en LF** (`.gitattributes`), y el zip, con modo de archivo fijo: da el mismo hash en Windows y en Linux. Un `apply` desde otra máquina no redespliega la función si el código no cambió.
 - **El plan y el apply van en la misma máquina:** el apply de un plan guardado necesita el zip que armó el plan. Por eso el CD (#26) planea y aplica en el mismo job ([ADR 0007](../../docs/adr/0007-cd.md)).
-- **En el primer apply, cada mail tiene que confirmar de nuevo**, porque las suscripciones pasan del tópico de alarmas al de avisos. Hasta que alguien confirma, no llega ningún aviso.
+- **Cada mail tiene que confirmar su suscripción** al tópico de avisos: en el primer apply de cada ambiente, y en Test y Prod cada vez que el CD los vuelve a crear. Hasta que alguien confirma, no llega ningún aviso.
 
 ## Antes del primer apply
 
@@ -236,7 +236,7 @@ fields @timestamp, msg, alarma, estado, asunto, message_id, contexto_faltante
 - **El contexto puede faltar.** Si AWS no contesta o falta un permiso, el aviso sale sin esa parte y lo dice. Si AWS no contesta, cada llamada corta a los 9 s como mucho, y una lectura de contexto arranca solo si quedan 19 s: así queda el tiempo de publicar. Si contesta, pero muy lento, la función puede llegar a su timeout de 30 s, y ahí actúan el reintento y `on_failure`: los timeouts de cada llamada valen por cada lectura, y no por la respuesta entera.
 - **Solo busca las líneas JSON con `level` error** (`{ $.level = "error" }`). Las que no son JSON, como una traza antes de que arranque el logger o un panic de Go fuera del recovery, no se buscan: por eso el aviso dice "Ninguna línea con level error", y no que no hubo errores.
 - **Un registro por invocación.** SNS manda siempre uno. Con varios, que solo pasa con un evento armado a mano, la reserva de tiempo cuida solo al registro que se está armando, y si uno falla, el reintento repite los avisos que ya salieron.
-- **El SDK es el del runtime**, y AWS lo actualiza solo. La línea `arranque` dice cuál corre, y las pruebas fijan el de hoy.
+- **El SDK es el del runtime**, y AWS lo actualiza solo. La línea `arranque` dice cuál corre. Las pruebas fijan el de la imagen `public.ecr.aws/lambda/python:3.13` al 2026-11-28, y el de AWS puede ser anterior (ver "Las pruebas").
 - **Los avisos de OK no traen logs**, y los de 5xx no traen tareas detenidas: serían seis búsquedas más.
 - **No avisa lo que las alarmas no ven:** un ciclo de OOM rápido o una tienda caída sin tráfico. Para eso está la fase 2, con EventBridge (ADR 0006).
 

@@ -136,7 +136,8 @@ resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
 
   # Después de la suscripción de la Lambda: si no, el primer cambio de estado (de
   # INSUFFICIENT_DATA a OK) se publica en el tópico sin nadie que lo reciba, y salta
-  # alarmas-sin-entregar. Pasó en el primer apply de Dev (corrida 46466863506 del CD).
+  # alarmas-sin-entregar. Pasó en Dev, con el primer apply de las alarmas y la Lambda
+  # (corrida 46466863506 del CD).
   depends_on = [aws_sns_topic_subscription.alertas]
 }
 
