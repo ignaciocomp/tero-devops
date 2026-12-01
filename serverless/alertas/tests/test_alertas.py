@@ -508,6 +508,57 @@ def test_la_busqueda_de_logs_sigue_las_paginas_y_avisa_si_se_corta(stubs, public
     cuerpo = publicados[0]["Message"]
     assert "- 21:40:00 catalog /catalog/tags -> 500" in cuerpo
     assert "- la búsqueda en /tero/dev/catalog se cortó a las 3 páginas" in cuerpo
+    # Con startFromHead, lo que se leyó son los más nuevos: el corte no los pone en duda.
+    assert "pueden no ser los últimos" not in cuerpo
+
+
+def _paginas_sin_startfromhead(pedidos, eventos_por_pagina):
+    """Un FilterLogEvents que rechaza startFromHead, como el botocore del runtime en Dev, y que
+    después devuelve siempre otra página, con nextToken."""
+
+    def filtrar(**kwargs):
+        pedidos.append(kwargs)
+        if "startFromHead" in kwargs:
+            raise ParamValidationError(report='Unknown parameter in input: "startFromHead"')
+        pagina = sum("startFromHead" not in p for p in pedidos)
+        eventos = [linea("catalog", ms(21, 30 + pagina, 0), path=f"/pagina/{pagina}", status=500)]
+        return {"events": eventos[:eventos_por_pagina], "nextToken": f"t{pagina}"}
+
+    return filtrar
+
+
+def test_sin_startfromhead_si_se_corta_dice_que_los_errores_pueden_no_ser_los_ultimos(stubs, publicados, monkeypatch):
+    # Sin startFromHead, la búsqueda va de los más viejos a los más nuevos. Si se corta a las 3
+    # páginas, los errores que trae son los del principio de la ventana, y el aviso lo tiene que decir.
+    pedidos = []
+    monkeypatch.setattr(alertas.logs, "filter_log_events", _paginas_sin_startfromhead(pedidos, 1))
+    esperar_servicios(stubs, ["catalog"])
+    esperar_imagenes(stubs, ["catalog"])
+    esperar_detenidas(stubs, "catalog", [])
+    esperar_publicacion(stubs)
+
+    alertas.handler(evento_sns(alarma("alarma-memoria-alarm")), Contexto())
+
+    cuerpo = publicados[0]["Message"]
+    assert len(pedidos) == 1 + alertas.MAX_PAGES
+    assert "- 21:33:00 catalog /pagina/3 -> 500" in cuerpo
+    assert "- la búsqueda en /tero/dev/catalog se cortó a las 3 páginas: los errores pueden no ser los últimos" in cuerpo
+
+
+def test_sin_startfromhead_si_se_corta_sin_errores_no_los_pone_en_duda(stubs, publicados, monkeypatch):
+    # Si las páginas leídas no traen errores, no hay errores viejos que mostrar: el corte se dice igual.
+    pedidos = []
+    monkeypatch.setattr(alertas.logs, "filter_log_events", _paginas_sin_startfromhead(pedidos, 0))
+    esperar_servicios(stubs, ["catalog"])
+    esperar_imagenes(stubs, ["catalog"])
+    esperar_detenidas(stubs, "catalog", [])
+    esperar_publicacion(stubs)
+
+    alertas.handler(evento_sns(alarma("alarma-memoria-alarm")), Contexto())
+
+    cuerpo = publicados[0]["Message"]
+    assert "- la búsqueda en /tero/dev/catalog se cortó a las 3 páginas" in cuerpo
+    assert "pueden no ser los últimos" not in cuerpo
 
 
 def test_con_mas_de_100_tareas_detenidas_avisa_que_falto_mirar(stubs, publicados):

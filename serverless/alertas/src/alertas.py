@@ -414,6 +414,14 @@ def _log_line(event, service):
     return moment, f"{moment:%H:%M:%S} {_clean(redact(text), MAX_LINE)}"
 
 
+def _cut_problem(problem, newest_first, mine):
+    """Sin startFromHead, la búsqueda va de los más viejos a los más nuevos: si se corta con errores
+    ya leídos, esos pueden no ser los últimos de la ventana, y el aviso lo tiene que decir."""
+    if not newest_first and mine:
+        return f"{problem}: los errores pueden no ser los últimos"
+    return problem
+
+
 def recent_errors(groups, start, end, remaining_ms):
     """Los errores más nuevos de cada grupo, en la ventana. Devuelve las líneas, los problemas y si
     la búsqueda fue completa (si no, "ninguno" no quiere decir que no haya).
@@ -421,7 +429,8 @@ def recent_errors(groups, start, end, remaining_ms):
     FilterLogEvents trae los más nuevos primero con startFromHead=False, un parámetro que botocore
     conoce desde junio de 2026. El runtime de Lambda puede traer uno anterior, que lo rechaza: pasó
     en Dev el 2026-11-30. Ahí se repite sin él, los eventos llegan de los más viejos a los más
-    nuevos, y de las páginas que se leen se guardan los últimos."""
+    nuevos, y de las páginas que se leen se guardan los últimos. Si la búsqueda se corta, esos pueden
+    no ser los últimos de la ventana, y el problema lo dice."""
     found, problems, complete = [], [], True
     newest_first = True
     for service, group in groups.items():
@@ -429,7 +438,7 @@ def recent_errors(groups, start, end, remaining_ms):
         try:
             while True:
                 if remaining_ms() < RESERVE_MS:
-                    problems.append(f"no quedó tiempo para leer {group}")
+                    problems.append(_cut_problem(f"no quedó tiempo para leer {group}", newest_first, mine))
                     complete = False
                     break
                 kwargs = {
@@ -461,7 +470,8 @@ def recent_errors(groups, start, end, remaining_ms):
                 if not token or (newest_first and len(mine) >= MAX_ERRORS):
                     break
                 if pages >= MAX_PAGES:
-                    problems.append(f"la búsqueda en {group} se cortó a las {MAX_PAGES} páginas")
+                    cut = f"la búsqueda en {group} se cortó a las {MAX_PAGES} páginas"
+                    problems.append(_cut_problem(cut, newest_first, mine))
                     complete = False
                     break
         except (BotoCoreError, ClientError) as exc:

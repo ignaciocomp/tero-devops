@@ -68,7 +68,7 @@ Los otros casos:
 - **Forzada con `set-alarm-state`:** "[ALARM] tero-dev catalog: memoria (sin valor, ver el motivo)". El valor dice "sin dato" y el motivo es el texto del `--state-reason`.
 - **OK:** "[OK] tero-dev catalog: memoria al 42 % (umbral 85 %)".
 - **Justo sobre el umbral:** "[ALARM] tero-dev catalog: memoria al 85,04 % (umbral 85 %)". El valor va con un decimal, o con los que hagan falta para que no se vea igual al umbral.
-- **Con algo que no se pudo leer:** al final, "Faltó contexto:" y una línea por falla, por ejemplo "- no pude leer /tero/dev/catalog: AccessDeniedException". Si los errores no se pudieron leer, dice "Ninguna línea con level error en lo que se pudo leer", y no "Ninguna línea con level error en esa ventana".
+- **Con algo que no se pudo leer:** al final, "Faltó contexto:" y una línea por falla, por ejemplo "- no pude leer /tero/dev/catalog: AccessDeniedException". Si el SDK no conoce `startFromHead` y la búsqueda se corta, la línea agrega que los errores que trae pueden no ser los últimos: "- la búsqueda en /tero/dev/catalog se cortó a las 3 páginas: los errores pueden no ser los últimos". Si los errores no se pudieron leer, dice "Ninguna línea con level error en lo que se pudo leer", y no "Ninguna línea con level error en esa ventana".
 - **Si los servicios corren SHAs distintos:** la primera línea lo dice, y cada servicio trae el suyo.
 
 **Sin ids de clientes.** Los paths de carts y checkout llevan el id del cliente. En el aviso, el segmento que sigue a `carts/` o a `checkout/` pasa a `:cliente`, los segmentos con forma de id (UUID, hexadecimal largo o un número de 6 dígitos o más) pasan a `:id`, y se saca la query string.
@@ -85,7 +85,7 @@ Qué hacer con cada una, cómo leer el mail crudo y cómo apagar la función en 
 
 ## Las pruebas
 
-42 pruebas de pytest con botocore Stubber: cada llamada a AWS tiene su respuesta encolada, y Stubber valida los parámetros y las respuestas contra el modelo de cada API. Una de ellas cambia los clientes por unos lentos, que le descuentan al reloj lo que tarda cada llamada, para probar que publicar siempre tiene su tiempo. No hacen falta credenciales ni red, salvo para instalar las dependencias.
+44 pruebas de pytest con botocore Stubber: cada llamada a AWS tiene su respuesta encolada, y Stubber valida los parámetros y las respuestas contra el modelo de cada API. Una de ellas cambia los clientes por unos lentos, que le descuentan al reloj lo que tarda cada llamada, para probar que publicar siempre tiene su tiempo. No hacen falta credenciales ni red, salvo para instalar las dependencias.
 
 En Windows no hay Python, así que corren en un contenedor, con la misma imagen que el CI. Desde `serverless/alertas`, en Git Bash:
 
