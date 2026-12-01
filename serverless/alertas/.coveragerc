@@ -1,0 +1,13 @@
+# Cobertura de las pruebas de la Lambda. pytest-cov la lee sola (pytest.ini pide --cov).
+[run]
+source = src
+# Líneas y ramas: un if que nunca toma un camino también cuenta como no cubierto.
+branch = true
+# El código se monta de solo lectura en el contenedor, así que los datos van a /tmp.
+data_file = /tmp/.coverage
+
+[report]
+# Trinquete, como SEMGREP_MAX_WARNINGS pero al revés: arrancó en lo medido el 2026-12-01 (93 %,
+# 44 pruebas) y solo sube, con un PR. Si una corrida mide más, se puede subir; bajarlo no.
+fail_under = 93
+show_missing = true
