@@ -55,8 +55,8 @@ La colección hace lo mismo que una persona en la tienda: lista el catálogo, ag
 ### pytest de la Lambda: 44 pruebas
 
 - botocore Stubber contesta cada llamada a AWS y la valida contra el modelo de boto3 1.43.127, la versión de la imagen `public.ecr.aws/lambda/python:3.13` al 2026-11-28. No hacen falta credenciales ni red.
-- Cubren las alarmas de Tero (9), que el aviso salga aunque falte contexto (12, tres de ellas sobre la búsqueda sin `startFromHead`), los mensajes que no son una alarma y el loop (9), los logs de la función (3) y el formato del aviso (11).
-- pytest-cov mide la cobertura de líneas y ramas de `src/`: 93 %, con 22 de 461 líneas y 20 de 168 ramas sin cubrir. El job falla si baja del mínimo de `serverless/alertas/.coveragerc`, que arrancó en ese número y solo sube.
+- Cubren las alarmas de Tero (9), que el aviso salga aunque falte contexto (12, cuatro de ellas sobre la búsqueda sin `startFromHead`), los mensajes que no son una alarma y el loop (9), los logs de la función (3) y el formato del aviso (11).
+- pytest-cov mide la cobertura de líneas y ramas de `src/`: 93 %, con 22 de 461 líneas y 22 de 168 ramas sin cubrir. El job falla si baja del mínimo de `serverless/alertas/.coveragerc`, que arrancó en ese número y solo sube.
 - Corren en `python:3.13.18-slim-trixie`, el mismo Python de esa imagen, con las dependencias fijas y con hash. Detalle en el [README de la Lambda](../../serverless/alertas/README.md#las-pruebas).
 
 ## Qué no cubren

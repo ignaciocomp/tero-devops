@@ -119,6 +119,7 @@ El resumen muestra las últimas cinco líneas de pytest, y el log, la salida com
 | Lo que ves | Causa probable | Qué hacer |
 |---|---|---|
 | Pruebas que fallan | Un cambio en `serverless/alertas` | Correrlas en local con el comando de "Las pruebas" del [README de la Lambda](../../serverless/alertas/README.md) |
+| `FAIL Required test coverage of 93.0% not reached`, con todas las pruebas en verde | La cobertura bajó del mínimo de `serverless/alertas/.coveragerc`: código nuevo sin pruebas, o una prueba que se sacó | Sumar pruebas para las líneas de la columna `Missing` del reporte. El mínimo es un trinquete: no se baja |
 | Falla `pip install`, antes de pytest | Una dependencia sin hash o con otro hash (`--require-hashes`), o sin wheel (`PIP_ONLY_BINARY`) | Corregir `serverless/alertas/tests/requirements.txt` |
 
 ### Imágenes (build, escaneo, prueba de humo y Newman)
@@ -264,7 +265,7 @@ terraform plan "-var-file=envs/<ambiente>.tfvars" "-var=image_tag=<SHA de la cor
 
 ## Qué no hacer
 
-- **No aflojar un gate para que pase:** ni subir `SEMGREP_MAX_WARNINGS`, ni un `nosemgrep` sin regla, ni una CVE sin parche en `.trivyignore`, ni el fingerprint de una credencial real sin rotarla antes (ADR 0003).
+- **No aflojar un gate para que pase:** ni subir `SEMGREP_MAX_WARNINGS`, ni bajar el mínimo de cobertura de `serverless/alertas/.coveragerc`, ni un `nosemgrep` sin regla, ni una CVE sin parche en `.trivyignore`, ni el fingerprint de una credencial real sin rotarla antes (ADR 0003).
 - **No volver a correr el CI de un commit de `main` que ya publicó:** sube imágenes nuevas con el mismo tag (ADR 0007).
 - **No cancelar una corrida del CD en medio de un apply:** deja el lock tomado y el estado a medio subir (ADR 0007).
 - **No soltar un lock** sin comprobar que no hay otra corrida ni alguien aplicando a mano.
