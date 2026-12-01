@@ -338,7 +338,7 @@ cp alarmas.auto.tfvars.example alarmas.auto.tfvars   # y poner los mails
 
 - **Sin ese archivo, un `apply` borra las suscripciones.** Lo tiene que tener quien aplica, en la carpeta desde la que aplica.
 - **Cada mail tiene que confirmar la suscripción:** AWS manda un mail con un link, y recién después llegan los avisos.
-- **Los mails están en `tero-<ambiente>-avisos`.** Con la Lambda de alertas (#29) pasaron del tópico de alarmas al de avisos, y eso reemplaza cada suscripción: en el primer apply con la Lambda, cada mail tiene que confirmar de nuevo. Se mira con `aws sns list-subscriptions-by-topic --topic-arn "$(terraform output -raw avisos_topic_arn | tr -d '\r')"`.
+- **Los mails están en `tero-<ambiente>-avisos`** desde la Lambda de alertas (#29). Se mira con `aws sns list-subscriptions-by-topic --topic-arn "$(terraform output -raw avisos_topic_arn | tr -d '\r')"`.
 - **En Test y Prod hay que confirmar de nuevo cada vez que se recrean**, porque el tópico es otro. Hasta que alguien confirma, las alarmas de ese ambiente no avisan. Antes de la defensa, confirmar los de Prod.
 - **Los mails aparecen en el plan**, porque son la clave de cada suscripción (`for_each` no acepta valores sensibles).
 - **El CD toma los mails del secret `ALARM_EMAILS`** y los enmascara uno por uno en el log, que es público (ADR 0007). Tiene que tener los mismos mails que `alarmas.auto.tfvars`: si no, cada apply en Dev, desde la máquina o desde el CD, borra y crea las suscripciones de los mails que no están en las dos listas, y esos mails no reciben avisos hasta confirmar de nuevo.

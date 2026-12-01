@@ -52,7 +52,7 @@ Fuente: [`cd.mmd`](cd.mmd). Detalle en `.github/workflows/cd.yml` y el ADR 0007.
 
 - Se dispara a mano con un SHA de `main`. Primero verifica que ese SHA haya pasado el CI y que las seis imágenes estén en GHCR.
 - Lo despliega en Dev, Test y Prod, con Newman como gate después de cada uno. Prod pide aprobación.
-- Si el apply o Newman fallan y el ambiente ya tenía otro SHA, vuelve a ese SHA, lo prueba y no sigue. Si el ambiente se creó en esta corrida, el job falla y el ambiente se destruye. En una corrida normal, solo Dev tiene un SHA anterior.
+- Si el apply o Newman fallan y el ambiente ya tenía otro SHA, vuelve a ese SHA, lo prueba y no sigue. Si el ambiente se creó en esta corrida, el job falla, y el ambiente se destruye (Test y Prod, salvo con `mantener_test` o `mantener_prod`) o se pausa (Dev, salvo con `pausar_dev` desmarcado). En una corrida normal, solo Dev tiene un SHA anterior.
 - Dev arranca la base si estaba parada, despliega y al terminar se pausa (salvo con `pausar_dev` desmarcado). Test y Prod se destruyen al final (salvo con `mantener_test` o `mantener_prod`).
 - Lo que hace falta para correrlo está en el README, en "Entrega continua (CD)".
 

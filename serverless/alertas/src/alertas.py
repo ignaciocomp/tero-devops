@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 import boto3
 import botocore
 from botocore.config import Config
-from botocore.exceptions import BotoCoreError, ClientError
+from botocore.exceptions import BotoCoreError, ClientError, ParamValidationError
 
 SERVICE = "alertas"
 
@@ -38,6 +38,7 @@ WINDOW_BEFORE = timedelta(minutes=15)
 WINDOW_AFTER = timedelta(minutes=1)
 MAX_ERRORS = 5  # líneas de error en el aviso, las más nuevas
 MAX_PAGES = 3  # páginas de FilterLogEvents por grupo, como mucho
+OLDEST_FIRST_LIMIT = 100  # eventos por página cuando se leen de los más viejos a los más nuevos
 MAX_STOPPED = 5  # tareas detenidas en el aviso
 MAX_LINE = 200  # caracteres por línea de log o de evento
 # Lo que tarda, como mucho, una llamada a AWS con _CONFIG (más abajo) si AWS no contesta: dos
@@ -415,10 +416,16 @@ def _log_line(event, service):
 
 def recent_errors(groups, start, end, remaining_ms):
     """Los errores más nuevos de cada grupo, en la ventana. Devuelve las líneas, los problemas y si
-    la búsqueda fue completa (si no, "ninguno" no quiere decir que no haya)."""
+    la búsqueda fue completa (si no, "ninguno" no quiere decir que no haya).
+
+    FilterLogEvents trae los más nuevos primero con startFromHead=False, un parámetro que botocore
+    conoce desde junio de 2026. El runtime de Lambda puede traer uno anterior, que lo rechaza: pasó
+    en Dev el 2026-11-30. Ahí se repite sin él, los eventos llegan de los más viejos a los más
+    nuevos, y de las páginas que se leen se guardan los últimos."""
     found, problems, complete = [], [], True
+    newest_first = True
     for service, group in groups.items():
-        token, pages, mine = None, 0, 0
+        token, pages, mine = None, 0, []
         try:
             while True:
                 if remaining_ms() < RESERVE_MS:
@@ -430,18 +437,28 @@ def recent_errors(groups, start, end, remaining_ms):
                     "startTime": _epoch_ms(start),
                     "endTime": _epoch_ms(end),
                     "filterPattern": ERROR_PATTERN,
-                    "startFromHead": False,  # los más nuevos primero
-                    "limit": MAX_ERRORS,
+                    "limit": MAX_ERRORS if newest_first else OLDEST_FIRST_LIMIT,
                 }
+                if newest_first:
+                    kwargs["startFromHead"] = False  # los más nuevos primero
                 if token:
                     kwargs["nextToken"] = token
-                page = logs.filter_log_events(**kwargs)
-                events = page.get("events", [])[: MAX_ERRORS - mine]
-                found += [_log_line(e, service) for e in events]
-                mine += len(events)
+                try:
+                    page = logs.filter_log_events(**kwargs)
+                except ParamValidationError as exc:
+                    if not newest_first or "startFromHead" not in str(exc):
+                        raise
+                    log.info("el SDK no conoce startFromHead: los logs se leen de los más viejos a los más nuevos")
+                    newest_first, token, pages, mine = False, None, 0, []
+                    continue
+                events = page.get("events", [])
+                if newest_first:
+                    mine += events[: MAX_ERRORS - len(mine)]
+                else:
+                    mine = (mine + events)[-MAX_ERRORS:]
                 pages += 1
                 token = page.get("nextToken")
-                if not token or mine >= MAX_ERRORS:
+                if not token or (newest_first and len(mine) >= MAX_ERRORS):
                     break
                 if pages >= MAX_PAGES:
                     problems.append(f"la búsqueda en {group} se cortó a las {MAX_PAGES} páginas")
@@ -451,6 +468,7 @@ def recent_errors(groups, start, end, remaining_ms):
             problems.append(f"no pude leer {group}: {_error_name(exc)}")
             complete = False
             log.warning("no se pudieron leer los logs", extra={"grupo": group, "detalle": str(exc)})
+        found += [_log_line(e, service) for e in mine]
     found.sort(key=lambda item: item[0], reverse=True)
     return [line for _, line in found[:MAX_ERRORS]], problems, complete
 

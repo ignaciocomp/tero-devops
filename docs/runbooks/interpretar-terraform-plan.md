@@ -72,7 +72,7 @@ Es lo primero que se mira. Ese es el de desplegar otro SHA: las seis task defini
 | Cambiar `desired_count`, `cpu` o `memory` de un servicio | Ese servicio en `~`. Con `cpu` o `memory`, también su task definition en `-/+` |
 | Cambiar los mails de `alarmas.auto.tfvars` | Las suscripciones por mail en `+` o `-`, con los mails a la vista: son la clave de cada una |
 | Cambiar el código de la Lambda de alertas (desde el #56) | La función en `~`, con `source_code_hash` nuevo |
-| Primer apply de un ambiente | Todo en `+`, y nada en `-` ni en `-/+` |
+| Primer apply de un ambiente | Fase 1: todo en `+`, y nada en `-` ni en `-/+`. Fase 3: catalog y carts en `~`, con `desired_count` de 0 al del `.tfvars` (las fases están en el [README de `infra/`](../../infra/README.md#primer-apply-de-un-ambiente)) |
 | Apagar la protección de Prod (`deletion_protection=false`) | La base en `~`, con `deletion_protection` de `true` a `false`, y el ALB en `~`, con `enable_deletion_protection`. Nada más |
 
 Si el plan de un despliegue muestra más que eso, alguien cambió algo a mano en AWS (drift) o el código de `main` trae otro cambio de infraestructura: averiguá cuál antes de aplicar.
@@ -85,7 +85,7 @@ Si el plan de un despliegue muestra más que eso, alguien cambió algo a mano en
 
 ## Cómo probarlo
 
-**Pendiente:** todavía no se probó en Dev.
+**Visto con el CD, el 2026-11-30:** desplegar otro SHA en Dev dio `Plan: 6 to add, 6 to change, 6 to destroy.` (46468389939 y 46469940431). En 46469940431, en el primer apply de Test y de Prod, el plan de la fase 1 fue todo en `+` (`96 to add` y `100 to add`), y el de la fase 3 dejó catalog y carts en `~`, con `desired_count` de 0 a 1 en Test y de 0 a 2 en Prod (`Plan: 0 to add, 2 to change, 0 to destroy.`). Apagar la protección de Prod dejó la base y el ALB en `~`, con el mismo resumen. **Pendiente:** los pasos 1 y 3 de abajo, a mano.
 
 En Dev, **prendido** (pausado, el plan trae además los `desired_count`):
 

@@ -85,7 +85,7 @@ Qué hacer con cada una, cómo leer el mail crudo y cómo apagar la función en 
 
 ## Las pruebas
 
-41 pruebas de pytest con botocore Stubber: cada llamada a AWS tiene su respuesta encolada, y Stubber valida los parámetros y las respuestas contra el modelo de cada API. Una de ellas cambia los clientes por unos lentos, que le descuentan al reloj lo que tarda cada llamada, para probar que publicar siempre tiene su tiempo. No hacen falta credenciales ni red, salvo para instalar las dependencias.
+42 pruebas de pytest con botocore Stubber: cada llamada a AWS tiene su respuesta encolada, y Stubber valida los parámetros y las respuestas contra el modelo de cada API. Una de ellas cambia los clientes por unos lentos, que le descuentan al reloj lo que tarda cada llamada, para probar que publicar siempre tiene su tiempo. No hacen falta credenciales ni red, salvo para instalar las dependencias.
 
 En Windows no hay Python, así que corren en un contenedor, con la misma imagen que el CI. Desde `serverless/alertas`, en Git Bash:
 
@@ -102,8 +102,8 @@ En PowerShell:
 docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -e PIP_ONLY_BINARY=:all: -v "${PWD}:/src:ro" -w /src python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 sh -c 'pip install -q --user --require-hashes --root-user-action=ignore -r tests/requirements.txt && python -m pytest -q'
 ```
 
-- `tests/requirements.txt` fija boto3 y botocore en 1.43.127, las versiones del runtime `python3.13` al 2026-11-28, y pytest con sus dependencias, todo con hash. Así, una prueba falla si el código usa algo que el runtime no conoce. Las mismas 41 pruebas pasan también en `public.ecr.aws/lambda/python:3.13`, con el boto3 del runtime.
-- `tests/eventos/` tiene los mensajes de CloudWatch que usan las pruebas, con la cuenta `123456789012`. Salen del esquema documentado, porque las alarmas todavía no se aplicaron en Dev: hay que reemplazarlos por los reales que registra la línea `alarma recibida` (ver "Cómo leer sus logs"), sin la cuenta ni ARNs de suscripción.
+- `tests/requirements.txt` fija boto3 y botocore en 1.43.127, las versiones de la imagen `public.ecr.aws/lambda/python:3.13` al 2026-11-28, y pytest con sus dependencias, todo con hash. Las pruebas pasan también en esa imagen, con su boto3. Pero el runtime que corre en AWS puede traer un botocore anterior: en Dev, el 2026-11-30, `FilterLogEvents` rechazó `startFromHead`, que botocore conoce desde junio de 2026. Por eso la función repite la búsqueda sin ese parámetro si el SDK no lo conoce, y una prueba cubre ese caso.
+- `tests/eventos/` tiene los mensajes de CloudWatch que usan las pruebas, con la cuenta `123456789012`. Salen del esquema documentado, porque se escribieron antes de que las alarmas se aplicaran en Dev, el 2026-11-30: hay que reemplazarlos por los reales que registra la línea `alarma recibida` (ver "Cómo leer sus logs"), sin la cuenta ni ARNs de suscripción.
 - En el CI corren en el job `Lambda de alertas (pytest)`, con el mismo comando, el usuario del runner y el código de solo lectura.
 
 ## Cómo se despliega
@@ -111,12 +111,12 @@ docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -e PIP_ONLY_BINARY=:all: -v "${PWD}
 Con el `apply` de `infra/`, como el resto del ambiente: no hay paso de build. Terraform arma el zip en el plan (`data "archive_file"`), con este único archivo, en `infra/.build/alertas.zip`. Lo que hay que saber:
 
 - **El código va en LF** (`.gitattributes`), y el zip, con modo de archivo fijo: da el mismo hash en Windows y en Linux. Un `apply` desde otra máquina no redespliega la función si el código no cambió.
-- **El plan y el apply van en la misma máquina:** el apply de un plan guardado necesita el zip que armó el plan. El CD (#26) tiene que planear y aplicar en el mismo job, o pasar `infra/.build/` junto con el plan.
-- **En el primer apply, cada mail tiene que confirmar de nuevo**, porque las suscripciones pasan del tópico de alarmas al de avisos. Hasta que alguien confirma, no llega ningún aviso.
+- **El plan y el apply van en la misma máquina:** el apply de un plan guardado necesita el zip que armó el plan. Por eso el CD (#26) planea y aplica en el mismo job ([ADR 0007](../../docs/adr/0007-cd.md)).
+- **Cada mail tiene que confirmar su suscripción** al tópico de avisos: en Dev, una vez, y en Test y Prod, cada vez que el CD los crea. Hasta que alguien confirma, no llega ningún aviso.
 
 ## Antes del primer apply
 
-En el Learner Lab, la función corre con `LabRole`, y Terraform aplica con `voclabs`. El simulador de IAM ya probó lo básico (ver el ADR 0006). Falta esto, con una sesión del lab, en Git Bash:
+En el Learner Lab, la función corre con `LabRole`, y Terraform aplica con `voclabs`. El simulador de IAM probó lo básico (ver el ADR 0006), y esto es lo que faltaba simular. El primer apply en Dev, el 2026-11-30 (46466863506), anduvo sin que el lab negara nada, pero no usó el interruptor (`Put`/`DeleteFunctionConcurrency`) ni lo que lee la función con `LabRole`: para eso siguen sirviendo los pasos 1 y 3. Con una sesión del lab, en Git Bash:
 
 ```bash
 export AWS_DEFAULT_REGION=us-east-1 MSYS_NO_PATHCONV=1
@@ -186,7 +186,7 @@ Con una sesión del lab, desde `infra/`:
    cp alarmas.auto.tfvars.example alarmas.auto.tfvars   # y poner los mails del equipo
    ```
 
-   En el plan, cada `aws_sns_topic_subscription.email` tiene que decir `must be replaced` (o `will be created`), y ninguna `will be destroyed`.
+   En el plan, ninguna `aws_sns_topic_subscription.email` puede decir `will be destroyed`. Las que el ambiente ya tiene no aparecen, y las que faltan dicen `will be created`.
 
 2. Que los mails estén confirmados en el tópico de avisos. Si alguno dice `PendingConfirmation`, confirmarlo desde el mail de AWS:
 
@@ -236,7 +236,7 @@ fields @timestamp, msg, alarma, estado, asunto, message_id, contexto_faltante
 - **El contexto puede faltar.** Si AWS no contesta o falta un permiso, el aviso sale sin esa parte y lo dice. Si AWS no contesta, cada llamada corta a los 9 s como mucho, y una lectura de contexto arranca solo si quedan 19 s: así queda el tiempo de publicar. Si contesta, pero muy lento, la función puede llegar a su timeout de 30 s, y ahí actúan el reintento y `on_failure`: los timeouts de cada llamada valen por cada lectura, y no por la respuesta entera.
 - **Solo busca las líneas JSON con `level` error** (`{ $.level = "error" }`). Las que no son JSON, como una traza antes de que arranque el logger o un panic de Go fuera del recovery, no se buscan: por eso el aviso dice "Ninguna línea con level error", y no que no hubo errores.
 - **Un registro por invocación.** SNS manda siempre uno. Con varios, que solo pasa con un evento armado a mano, la reserva de tiempo cuida solo al registro que se está armando, y si uno falla, el reintento repite los avisos que ya salieron.
-- **El SDK es el del runtime**, y AWS lo actualiza solo. La línea `arranque` dice cuál corre, y las pruebas fijan el de hoy.
+- **El SDK es el del runtime**, y AWS lo actualiza solo. La línea `arranque` dice cuál corre. Las pruebas fijan el de la imagen `public.ecr.aws/lambda/python:3.13` al 2026-11-28, y el de AWS puede ser anterior (ver "Las pruebas").
 - **Los avisos de OK no traen logs**, y los de 5xx no traen tareas detenidas: serían seis búsquedas más.
 - **No avisa lo que las alarmas no ven:** un ciclo de OOM rápido o una tienda caída sin tráfico. Para eso está la fase 2, con EventBridge (ADR 0006).
 

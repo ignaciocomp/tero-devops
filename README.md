@@ -9,6 +9,13 @@ Tero es una tienda en línea basada en microservicios. Permite explorar un catá
 - [Docker](https://docs.docker.com/get-docker/) 24+ (en Linux, Docker Engine 28+: ver [Red y puertos](#red-y-puertos))
 - [Docker Compose](https://docs.docker.com/compose/install/) v2.23.1+ (la configuración de Redis usa `configs` con `content`, que llegó en esa versión)
 
+Para desplegar en AWS, además:
+
+- Una sesión del **AWS Academy Learner Lab** de Nacho, donde están el estado y los ambientes. Las credenciales duran lo que la sesión, unas 4 horas (ver [Credenciales](infra/README.md#credenciales)).
+- El **CLI de AWS**, para crear el bucket del estado, pausar Dev a mano y correr los comandos de los runbooks.
+- **Terraform 1.11 o posterior**, por los atributos write-only (el equipo usa la 1.16.6), para aplicar a mano y para leer los outputs, como la URL de la tienda. El CD y los scripts de `scripts/cd/` no lo necesitan instalado: corren Terraform y el CLI de AWS en contenedores de Docker, con las versiones de `cd.yml`.
+- **bash**, que en Windows es Git Bash: los scripts de `scripts/cd/` están en bash. Los cuidados para Windows, con Git Bash y con PowerShell, están en [infra/README.md](infra/README.md#uso).
+
 ## Inicio rápido
 
 1. Crear el archivo `.env` a partir de la plantilla y completar los valores. El `.env` no se versiona (está en `.gitignore`).
@@ -152,7 +159,7 @@ Cada PR y cada push a `main` corren el workflow [`.github/workflows/ci.yml`](.gi
 | Gate | Herramienta | Frena el pipeline si |
 |---|---|---|
 | Secretos | Gitleaks sobre todo el historial, con las reglas de `.gitleaks.toml` | encuentra un secreto que no esté en `.gitleaksignore` |
-| SAST y calidad | Semgrep, con los packs del registry y las reglas propias de `.semgrep/` | hay un hallazgo ERROR, o más WARNING/MEDIUM que el umbral |
+| SAST y calidad | Semgrep, con los packs del registry y las reglas propias de `.semgrep/` | hay un hallazgo ERROR, CRITICAL o HIGH, o más WARNING/MEDIUM que el umbral |
 | Dependencias | Trivy sobre el repo | hay una vulnerabilidad CRITICAL o HIGH con parche disponible |
 | Lambda de alertas | pytest con botocore Stubber, sobre `serverless/alertas`, en un contenedor de Python fijado por digest. Corre en paralelo y no frena la publicación de las imágenes | falla alguna prueba |
 | Imágenes | Trivy sobre cada una de las seis imágenes, antes de publicarlas | lo mismo, para paquetes del sistema y de cada lenguaje |
@@ -169,7 +176,7 @@ Solo en un push a `main`, y si pasaron los gates de seguridad y de imágenes, la
 El workflow [`.github/workflows/cd.yml`](.github/workflows/cd.yml) despliega un SHA de `main` en Dev, Test y Prod, en ese orden. Se dispara a mano (Actions > CD > Run workflow), con las credenciales de una sesión del Learner Lab cargadas en los secrets. Las decisiones están en el [ADR 0007](docs/adr/0007-cd.md).
 
 - **Antes de desplegar**, verifica que el SHA sea de `main`, que su CI haya pasado y que las seis imágenes estén en GHCR: una imagen que no pasó los gates no se promueve.
-- **En cada ambiente**, despliega y corre la colección de Newman contra la tienda. Si el apply o Newman fallan y el ambiente ya tenía otro SHA, vuelve a ese SHA, lo prueba y no sigue. Si el ambiente se creó en esta corrida, el job falla y el ambiente se destruye.
+- **En cada ambiente**, despliega y corre la colección de Newman contra la tienda. Si el apply o Newman fallan y el ambiente ya tenía otro SHA, vuelve a ese SHA, lo prueba y no sigue. Si el ambiente se creó en esta corrida, el job falla, y el ambiente se destruye (Test y Prod, salvo con `mantener_test` o `mantener_prod`) o se pausa (Dev, salvo con `pausar_dev` desmarcado).
 - **Test y Prod se crean en cada corrida**, con el primer apply en tres fases, y **se destruyen al final** para cuidar el crédito. Dev se pausa.
 - **Prod pide aprobación** antes de empezar.
 
@@ -181,7 +188,7 @@ Lo hace el dueño del repo, una sola vez:
 2. **En cada environment, los secrets fijos:**
    - `ALARM_EMAILS`: los mails de las alarmas, como lista en JSON (`["nombre@dominio.com"]`). Sin él, el CD no despliega, porque el apply borraría las suscripciones. Tiene que tener los mismos mails que `infra/alarmas.auto.tfvars`: Dev se aplica también a mano, y si las listas difieren, cada apply borra o crea las suscripciones de los mails que no están en las dos.
    - `CLAVE_ESTADO`: una clave al azar (por ejemplo, `openssl rand -hex 32`) para cifrar el estado si un apply se corta. Se genera una vez, se guarda en un gestor de contraseñas y se carga la misma en los tres environments: GitHub no la vuelve a mostrar, y sin ella el artifact no se descifra. Sin el secret, el CD no despliega.
-3. **La simulación de la Lambda** de `serverless/alertas/README.md`, "Antes del primer apply", con una sesión del lab. Dev se levantó antes del #46 y del #56, así que la primera corrida es también el primer apply del dashboard, las alarmas y la Lambda, y rota la clave de Redis. Si el lab niega algo, el apply falla, el rollback aplica el mismo `infra/` y falla igual. Esa primera corrida va con `hasta = dev` y `pausar_dev` desmarcado.
+3. **La simulación de la Lambda** de `serverless/alertas/README.md`, "Antes del primer apply", con una sesión del lab. Si el lab niega algo, el apply falla, y el rollback, que aplica el mismo `infra/`, falla igual. En Dev ya pasó: la primera corrida (46466863506, el 2026-11-30, con `hasta = dev` y `pausar_dev` desmarcado) fue también el primer apply del dashboard, las alarmas y la Lambda, rotó la clave de Redis, y el lab no negó nada (ADR 0007).
 
 ### Antes de cada corrida
 
@@ -207,6 +214,20 @@ Lo hace el dueño del repo, una sola vez:
 - De Prod queda el snapshot final de la base, que se borra a mano cuando ya no sirve.
 - **El resumen de la corrida** dice, por ambiente, qué SHA se desplegó, los planes, cuántas aserciones de Newman pasaron, si hubo rollback y qué quedó prendido. Los reportes JUnit quedan como artifact (`newman-<ambiente>`).
 - **Si un apply se cortó** (por ejemplo, porque venció la sesión), el estado que no se pudo subir queda cifrado en el artifact `estado-<ambiente>`, por un día. Qué hacer con él está en el ADR 0007, en "Si la sesión vence en medio de un apply".
+
+### Desplegar Dev desde cero
+
+El CD crea Dev si no existe. En orden:
+
+1. **El bucket del estado**, si el lab todavía no lo tiene: `tero-tfstate-<cuenta>`, con los comandos de [Crear el bucket del estado](infra/README.md#1-crear-el-bucket-del-estado-una-sola-vez-a-mano). Es lo único que se crea a mano: el CD guarda ahí el estado de los tres ambientes.
+2. **Lo de una sola vez**, de [Antes de la primera corrida](#antes-de-la-primera-corrida): los environments, sus secrets y la simulación de la Lambda.
+3. **Lo de cada corrida**, de [Antes de cada corrida](#antes-de-cada-corrida): Start Lab, las credenciales de esa sesión en los environments y el SHA.
+4. **Actions > CD > Run workflow**, con ese SHA, `hasta = dev` y `pausar_dev` desmarcado si se va a usar Dev después.
+5. **El CD ve que Dev no existe y lo crea** con el primer apply en tres fases: todo con catalog y carts en 0, una tarea única de `psql` que crea `catalogdb`, `cartdb` y `cart_items`, y el apply normal. Después corre Newman contra la tienda. El primer apply tarda unos 15 minutos.
+6. **Cada mail de `ALARM_EMAILS` confirma su suscripción**, con el link del mail que manda AWS. Hasta entonces, los avisos de Dev no le llegan a nadie.
+7. **La URL de la tienda** no aparece en el log de la corrida, que es público. Se lee con `terraform output -raw ui_url`, desde `infra/` y después del `init` de Dev (ver [Elegir el ambiente y planificar](infra/README.md#2-elegir-el-ambiente-y-planificar)). El panel de admin queda cerrado mientras `admin_allowed_cidrs` esté vacío.
+
+Si la corrida falla, Dev no se destruye: queda pausado, o prendido con `pausar_dev` desmarcado. Si lo que falló es la tarea de `psql`, la corrida siguiente no la repite, porque la base ya está en el estado: se corre a mano la fase 2 de [Primer apply de un ambiente](infra/README.md#primer-apply-de-un-ambiente), donde están también los pasos para hacerlo todo sin el CD. Si el CD pausó Dev, antes hay que arrancar la base, esperando a que termine de pararse: paso 5 de "Antes de empezar" del runbook [Volver a una versión anterior](docs/runbooks/volver-a-una-version-anterior.md#antes-de-empezar).
 
 ## Infraestructura
 
@@ -306,7 +327,15 @@ Cada servicio se construye en dos etapas: una de *build*, con el compilador y la
 
 ## Variables de entorno
 
-Las contraseñas y el secreto JWT no tienen valor por defecto: se definen en `.env` (ver `.env.example`). Si falta alguno, `docker compose` no levanta y dice cuál falta.
+Los servicios se configuran con variables de entorno. En local se las pasa `docker-compose.yml`, y en AWS, la task definition de cada servicio, que arma [`infra/services.tf`](infra/services.tf). Dev, Test y Prod reciben las mismas variables. Cambian los hosts de la base, de Redis y del ALB interno, y cada ambiente tiene sus propios secretos.
+
+En las tablas de cada servicio:
+
+- **Default** es lo que usa el servicio si nadie define la variable: el valor de su `Dockerfile` o, si no está ahí, el del código.
+- **Compose** y **AWS** son los valores que pasan `docker-compose.yml` y la task definition. *(no se define)* quiere decir que rige el default.
+- **`<ALB interno>`** es el nombre DNS del ALB interno del ambiente, que se llama `tero-<ambiente>-interno`. En el Learner Lab los servicios se llaman entre ellos a través de él, con un puerto por servicio. Con Service Connect (`service_connect = true`, en una cuenta propia) usan las mismas URL que en compose.
+
+En local, las contraseñas y el secreto JWT van en `.env` (ver `.env.example`), sin valor por defecto: si falta alguno, `docker compose` no levanta y dice cuál falta. En AWS salen de Secrets Manager (ver [Secretos de cada ambiente](#secretos-de-cada-ambiente)).
 
 ### Archivo `.env`
 | Variable            | Descripción                               | Default         |
@@ -320,41 +349,127 @@ Las contraseñas y el secreto JWT no tienen valor por defecto: se definen en `.e
 `docker-compose.yml` le pasa `POSTGRES_PASSWORD` a cada servicio con el nombre que ese servicio espera: `POSTGRES_PASSWORD` (db), `RETAIL_CATALOG_PERSISTENCE_PASSWORD` (catalog), `CART_POSTGRES_PASSWORD` (carts), `RETAIL_ORDERS_PERSISTENCE_PASSWORD` (orders) y `DB_PASSWORD` (admin). `REDIS_PASSWORD` va a la configuración de redis (`requirepass`) y a checkout (`RETAIL_CHECKOUT_PERSISTENCE_REDIS_PASSWORD`). Las tablas de abajo usan esos nombres.
 
 ### UI
-| Variable                        | Descripción                  | Default               |
-|---------------------------------|------------------------------|-----------------------|
-| `RETAIL_UI_ENDPOINTS_CATALOG`   | URL del servicio catalog     | `http://catalog:8080` |
-| `RETAIL_UI_ENDPOINTS_CARTS`     | URL del servicio cart        | `http://carts:8080`   |
-| `RETAIL_UI_ENDPOINTS_CHECKOUT`  | URL del servicio checkout    | `http://checkout:8080`|
-| `RETAIL_UI_ENDPOINTS_ORDERS`    | URL del servicio orders      | `http://orders:8080`  |
 
-### Catalog / Orders / Cart
-| Variable                               | Descripción           | Default          |
-|----------------------------------------|-----------------------|------------------|
-| `RETAIL_CATALOG_PERSISTENCE_PROVIDER`  | Tipo de persistencia  | `postgres`       |
-| `RETAIL_CATALOG_PERSISTENCE_ENDPOINT`  | Host:Puerto de la DB  | `db:5432`        |
-| `RETAIL_CATALOG_PERSISTENCE_PASSWORD`  | Contraseña PostgreSQL | *(obligatoria)*  |
-| `RETAIL_ORDERS_PERSISTENCE_PASSWORD`   | Contraseña PostgreSQL | *(obligatoria)*  |
-| `CART_POSTGRES_PASSWORD`               | Contraseña PostgreSQL | *(obligatoria)*  |
-| `RETAIL_CATALOG_PERSISTENCE_SSLMODE`   | TLS hacia la base: `disable`, `require` o `verify-full` (con otro valor, el servicio no arranca) | `require` |
-| `RETAIL_ORDERS_PERSISTENCE_SSLMODE`    | Lo mismo, para orders | `require`        |
-| `CART_POSTGRES_SSLMODE`                | Lo mismo, para carts  | `require`        |
+| Variable | Descripción | Default | Compose | AWS |
+|---|---|---|---|---|
+| `RETAIL_UI_ENDPOINTS_CATALOG` | URL de catalog: ui le reenvía lo que llega a `/api/catalog` | `http://catalog:8080` | `http://catalog:8080` | `http://<ALB interno>:8080` |
+| `RETAIL_UI_ENDPOINTS_CARTS` | URL de carts, para `/api/carts` | `http://carts:8080` | `http://carts:8080` | `http://<ALB interno>:8081` |
+| `RETAIL_UI_ENDPOINTS_CHECKOUT` | URL de checkout, para `/api/checkout` | `http://checkout:8080` | `http://checkout:8080` | `http://<ALB interno>:8083` |
+| `RETAIL_UI_ENDPOINTS_ORDERS` | URL de orders, para `/api/orders` | `http://orders:8080` | `http://orders:8080` | `http://<ALB interno>:8082` |
+
+### Catalog
+
+| Variable | Descripción | Default | Compose | AWS |
+|---|---|---|---|---|
+| `GIN_MODE` | Modo de Gin, el framework HTTP. En `debug` escribe texto, como las rutas, que el servicio igual descarta para que los logs sean solo JSON | `release` | `release` | `release` |
+| `RETAIL_CATALOG_PERSISTENCE_PROVIDER` | Dónde guarda los productos: `postgres`, o con cualquier otro valor, SQLite en memoria, que se pierde al reiniciar | `in-memory` | `postgres` | `postgres` |
+| `RETAIL_CATALOG_PERSISTENCE_ENDPOINT` | Host y puerto de PostgreSQL. Sin puerto, usa el 5432 | *(vacía)* | `db:5432` | host y puerto de RDS |
+| `RETAIL_CATALOG_PERSISTENCE_DB_NAME` | Nombre de la base | `catalogdb` | `catalogdb` | `catalogdb` |
+| `RETAIL_CATALOG_PERSISTENCE_USER` | Usuario de PostgreSQL. El default, `catalog_user`, no existe ni en compose ni en RDS | `catalog_user` | `retail_user` | `retail_user` |
+| `RETAIL_CATALOG_PERSISTENCE_PASSWORD` | Contraseña de ese usuario. catalog la lee tal cual, con cualquier carácter | *(obligatoria con `postgres`)* | `POSTGRES_PASSWORD` del `.env` | secreto `tero-<ambiente>/db`, campo `password` |
+| `RETAIL_CATALOG_PERSISTENCE_SSLMODE` | TLS hacia la base: `disable`, `require` o `verify-full`. Con otro valor, catalog no arranca | `require` | *(no se define)* | *(no se define)* |
+
+### Carts
+
+| Variable | Descripción | Default | Compose | AWS |
+|---|---|---|---|---|
+| `CART_PERSISTENCE_PROVIDER` | Dónde guarda los carritos: `postgres`, o con cualquier otro valor, en memoria | `in-memory` | `postgres` | `postgres` |
+| `CART_POSTGRES_HOST` | Host de PostgreSQL | `localhost` | `db` | host de RDS |
+| `CART_POSTGRES_PORT` | Puerto de PostgreSQL | `5432` | `5432` | puerto de RDS |
+| `CART_POSTGRES_DB` | Nombre de la base. carts no crea su tabla, `cart_items`: la crean `init-db.sql` en compose y el primer apply en AWS | `cartdb` | `cartdb` | `cartdb` |
+| `CART_POSTGRES_USER` | Usuario de PostgreSQL | `retail_user` | `retail_user` | `retail_user` |
+| `CART_POSTGRES_PASSWORD` | Contraseña de ese usuario | *(obligatoria con `postgres`)* | `POSTGRES_PASSWORD` del `.env` | secreto `tero-<ambiente>/db`, campo `password` |
+| `CART_POSTGRES_SSLMODE` | TLS hacia la base, con los mismos valores que en catalog. Con otro valor, carts no arranca | `require` | *(no se define)* | *(no se define)* |
+| `PORT` | Puerto en el que escucha | `8080` | `8080` | `8080` |
 
 ### Checkout
-| Variable                                   | Descripción              | Default               |
-|--------------------------------------------|--------------------------|------------------------|
-| `RETAIL_CHECKOUT_PERSISTENCE_PROVIDER`     | Tipo de persistencia     | `redis`               |
-| `RETAIL_CHECKOUT_PERSISTENCE_REDIS_URL`    | URL de Redis (`rediss://` para TLS) | `redis://redis:6379`  |
-| `RETAIL_CHECKOUT_PERSISTENCE_REDIS_PASSWORD` | Contraseña de Redis. Definirla solo si Redis tiene AUTH. Si la URL trae usuario o contraseña, se usa lo de la URL y esta variable se ignora | *(vacía: sin contraseña)* |
-| `RETAIL_CHECKOUT_ENDPOINTS_ORDERS`         | URL del servicio orders  | `http://orders:8080`  |
+
+| Variable | Descripción | Default | Compose | AWS |
+|---|---|---|---|---|
+| `RETAIL_CHECKOUT_PERSISTENCE_PROVIDER` | Dónde guarda los checkouts en curso: `redis`, o con cualquier otro valor, en memoria | `in-memory` | `redis` | `redis` |
+| `RETAIL_CHECKOUT_PERSISTENCE_REDIS_URL` | URL de Redis. Con `rediss://`, checkout se conecta con TLS | *(vacía)* | `redis://redis:6379` | `rediss://<host de ElastiCache>:6379` |
+| `RETAIL_CHECKOUT_PERSISTENCE_REDIS_PASSWORD` | Contraseña de Redis. Definirla solo si Redis tiene AUTH. Si la URL trae usuario o contraseña, se usa lo de la URL y esta variable se ignora | *(vacía: sin contraseña)* | `REDIS_PASSWORD` del `.env` | secreto `tero-<ambiente>/redis`, campo `password` |
+| `RETAIL_CHECKOUT_ENDPOINTS_ORDERS` | URL de orders, donde checkout crea la orden al confirmar la compra. Vacía, checkout usa un orders simulado: confirma la compra, pero la orden no se guarda | *(vacía)* | `http://orders:8080` | `http://<ALB interno>:8082` |
+
+### Orders
+
+| Variable | Descripción | Default | Compose | AWS |
+|---|---|---|---|---|
+| `GIN_MODE` | Modo de Gin, como en catalog | `release` | `release` | `release` |
+| `RETAIL_ORDERS_PERSISTENCE_ENDPOINT` | Host y puerto de PostgreSQL. Sin puerto, usa el 5432. orders siempre usa PostgreSQL: no tiene modo en memoria | `localhost:5432` | `db:5432` | host y puerto de RDS |
+| `RETAIL_ORDERS_PERSISTENCE_NAME` | Nombre de la base. Ojo: en catalog es `_DB_NAME` | `orders` | `orders` | `orders` |
+| `RETAIL_ORDERS_PERSISTENCE_USERNAME` | Usuario de PostgreSQL. Ojo: en catalog es `_USER` | `retail_user` | `retail_user` | `retail_user` |
+| `RETAIL_ORDERS_PERSISTENCE_PASSWORD` | Contraseña de ese usuario | *(obligatoria)* | `POSTGRES_PASSWORD` del `.env` | secreto `tero-<ambiente>/db`, campo `password` |
+| `RETAIL_ORDERS_PERSISTENCE_SSLMODE` | TLS hacia la base, con los mismos valores que en catalog. Con otro valor, orders no arranca | `require` | *(no se define)* | *(no se define)* |
 
 ### Admin
-| Variable            | Descripción                | Default                   |
-|---------------------|----------------------------|---------------------------|
-| `ADMIN_USERNAME`    | Usuario administrador      | `admin`                   |
-| `ADMIN_PASSWORD`    | Contraseña administrador   | *(obligatoria)*           |
-| `ADMIN_JWT_SECRET`  | Secreto para tokens JWT    | *(obligatoria)*           |
-| `DB_PASSWORD`       | Contraseña PostgreSQL      | *(obligatoria)*           |
-| `DB_SSLMODE`        | TLS hacia la base: `disable`, `require` o `verify-full` (con otro valor, admin no arranca) | `require` |
+
+| Variable | Descripción | Default | Compose | AWS |
+|---|---|---|---|---|
+| `DB_HOST` | Host de PostgreSQL. admin usa las bases `catalogdb` y `orders`, con los nombres fijos en el código | `db` | `db` | host de RDS |
+| `DB_PORT` | Puerto de PostgreSQL | `5432` | `5432` | puerto de RDS |
+| `DB_USER` | Usuario de PostgreSQL | `retail_user` | `retail_user` | `retail_user` |
+| `DB_PASSWORD` | Contraseña de ese usuario | *(obligatoria)* | `POSTGRES_PASSWORD` del `.env` | secreto `tero-<ambiente>/db`, campo `password` |
+| `ADMIN_USERNAME` | Usuario del panel. En AWS es fijo, en `infra/services.tf` | `admin` | `ADMIN_USERNAME` del `.env`, o `admin` | `admin` |
+| `ADMIN_PASSWORD` | Contraseña del panel | *(obligatoria)* | `ADMIN_PASSWORD` del `.env` | secreto `tero-<ambiente>/admin`, campo `password` |
+| `ADMIN_JWT_SECRET` | Clave con la que admin firma los JWT de las sesiones. Si cambia, las sesiones abiertas se cierran | *(obligatoria)* | `ADMIN_JWT_SECRET` del `.env` | secreto `tero-<ambiente>/admin`, campo `jwt_secret` |
+| `DB_SSLMODE` | TLS hacia la base: `disable`, `require` o `verify-full`. Con otro valor, admin no arranca | `require` | *(no se define)* | *(no se define)* |
+
+Sin `DB_PASSWORD`, `ADMIN_PASSWORD` o `ADMIN_JWT_SECRET`, admin no arranca, y el log dice cuál falta.
+
+### Otras variables de los servicios
+
+Los servicios leen también estas, que ni compose ni AWS definen:
+
+| Variable | Servicio | Descripción | Default |
+|---|---|---|---|
+| `PORT` | ui, catalog, checkout, orders y admin | Puerto en el que escucha. Los seis usan el 8080, y compose, la task definition y los target groups de los ALB cuentan con eso | `8080` |
+| `RETAIL_CATALOG_PERSISTENCE_CONNECT_TIMEOUT` | catalog | Segundos que espera al abrir una conexión a la base | `5` |
+| `RETAIL_CHECKOUT_PERSISTENCE_REDIS_READER_URL` | checkout | URL de Redis para las lecturas, con la misma contraseña | la de `RETAIL_CHECKOUT_PERSISTENCE_REDIS_URL` |
+| `RETAIL_CHECKOUT_SHIPPING_NAME_PREFIX` | checkout | Texto que va delante del nombre de las dos opciones de envío, que son simuladas | *(vacía)* |
+| `OTEL_SERVICE_NAME` | catalog | Si está definida, catalog manda trazas con OpenTelemetry, por OTLP sobre HTTP. No hay un colector ni en compose ni en AWS | *(no definida)* |
+
+Además, cada `Dockerfile` fija variables para el runtime, como `NODE_ENV=production` en ui, checkout y admin, o `PYTHONUNBUFFERED=1` en carts. El código de Tero no las lee.
+
+### db y redis (solo en compose)
+
+| Variable | Descripción | Compose |
+|---|---|---|
+| `POSTGRES_USER` | Usuario que crea la imagen de PostgreSQL | `retail_user` |
+| `POSTGRES_PASSWORD` | Su contraseña | `POSTGRES_PASSWORD` del `.env` |
+| `POSTGRES_DB` | Base que crea la imagen. `catalogdb` y `cartdb` las crea `init-db.sql` | `orders` |
+
+La imagen de PostgreSQL las usa solo la primera vez, con el volumen `db-data` vacío. Por eso, cambiar la contraseña en el `.env` no cambia la de una base que ya existe (ver [Inicio rápido](#inicio-rápido)). redis no recibe variables: compose le arma el archivo de configuración, con `requirepass` y la `REDIS_PASSWORD` del `.env`.
+
+En AWS no hay contenedores de base ni de Redis: son RDS y ElastiCache, y los crea Terraform. RDS arranca con el usuario `retail_user` y la base `orders`, y `catalogdb` y `cartdb` las crea el primer apply.
+
+### Lambda de alertas (solo en AWS)
+
+Las pone Terraform, en [`infra/alertas.tf`](infra/alertas.tf). Las seis son obligatorias y ninguna lleva secretos: son nombres, ARN y URLs.
+
+| Variable | Descripción | Valor |
+|---|---|---|
+| `ENVIRONMENT` | Ambiente, para el asunto y el cuerpo del aviso | `dev`, `test` o `prod` |
+| `ALERTS_TOPIC_ARN` | Tópico donde publica el aviso. Un evento que llega desde ese mismo tópico no se publica, para no armar un loop | ARN de `tero-<ambiente>-avisos` |
+| `CLUSTER_NAME` | Cluster de ECS del que lee el estado de los servicios y las tareas detenidas | `tero-<ambiente>` |
+| `SERVICES` | Los seis servicios, en JSON, con el grupo de logs de cada uno, de donde lee los últimos errores | `{"admin": "/tero/<ambiente>/admin", ...}` |
+| `DASHBOARD_URL` | Link al dashboard que va en cada aviso | el de `terraform output dashboard_url` |
+| `RUNBOOKS_URL` | Link a los runbooks. Va en el aviso cuando la alarma no nombra el suyo | la carpeta `docs/runbooks` de este repo, en GitHub |
+
+### Secretos de cada ambiente
+
+| Secreto | Local | AWS (Dev, Test y Prod) |
+|---|---|---|
+| Contraseña de `retail_user` en PostgreSQL | `POSTGRES_PASSWORD`, en `.env` | `tero-<ambiente>/db`, campo `password` |
+| Contraseña de Redis | `REDIS_PASSWORD`, en `.env` | `tero-<ambiente>/redis`, campo `password` |
+| Contraseña del panel de admin | `ADMIN_PASSWORD`, en `.env` | `tero-<ambiente>/admin`, campo `password` |
+| Clave de los JWT de admin | `ADMIN_JWT_SECRET`, en `.env` | `tero-<ambiente>/admin`, campo `jwt_secret` |
+
+- **En local los elige quien arma el `.env`**, con valores aleatorios (ver [Inicio rápido](#inicio-rápido)).
+- **En AWS no los carga nadie.** Terraform los genera para cada ambiente y los guarda en Secrets Manager, sin que queden en el plan ni en el estado. La task definition lleva el ARN del secreto y el campo, no el valor: ECS lo lee al arrancar cada tarea. Para cambiar uno, se sube su versión en `infra/envs/<ambiente>.tfvars` y se aplica (ver [Rotar una clave](infra/README.md#4-rotar-una-clave)).
+- **El CD tiene sus propios secrets**, en los environments de GitHub: las credenciales de la sesión del lab, `ALARM_EMAILS` y `CLAVE_ESTADO` (ver [Antes de la primera corrida](#antes-de-la-primera-corrida)). Los usan Terraform y los scripts del CD, no los servicios.
+
+Lo demás que cambia entre Dev, Test y Prod, como el tamaño, el NAT, los backups o la retención de logs, no son variables de entorno: son variables de Terraform, en `infra/envs/<ambiente>.tfvars`. Cada una tiene su descripción en [`infra/variables.tf`](infra/variables.tf), y las diferencias están en [infra/README.md](infra/README.md#diferencias-entre-ambientes).
 
 ---
 
@@ -377,8 +492,8 @@ Las contraseñas y el secreto JWT no tienen valor por defecto: se definen en `.e
 **El resto:**
 
 - **Diagramas** de la arquitectura en AWS, del CI y del CD, y de las ramas: [`docs/diagramas/`](docs/diagramas/README.md), con la estrategia de ramas en [`ramas.md`](docs/diagramas/ramas.md) y cómo contribuir en [`CONTRIBUTING.md`](CONTRIBUTING.md).
-- **Runbooks:** las alarmas de [5xx](docs/runbooks/alarma-5xx.md), de [memoria](docs/runbooks/alarma-memoria.md) y de la [Lambda de alertas](docs/runbooks/alarma-lambda-alertas.md), [volver a una versión anterior](docs/runbooks/volver-a-una-version-anterior.md) e [interpretar un `terraform plan`](docs/runbooks/interpretar-terraform-plan.md).
-- **Informes** de [seguridad](docs/informes/seguridad.md) y de [análisis estático](docs/informes/analisis-estatico.md).
+- **Runbooks:** las alarmas de [5xx](docs/runbooks/alarma-5xx.md), de [memoria](docs/runbooks/alarma-memoria.md) y de la [Lambda de alertas](docs/runbooks/alarma-lambda-alertas.md), [volver a una versión anterior](docs/runbooks/volver-a-una-version-anterior.md), [interpretar un `terraform plan`](docs/runbooks/interpretar-terraform-plan.md), [rotar una credencial](docs/runbooks/rotar-una-credencial.md) y [diagnosticar un pipeline que falló](docs/runbooks/diagnosticar-un-pipeline.md).
+- **Informes** de [seguridad](docs/informes/seguridad.md), de [análisis estático](docs/informes/analisis-estatico.md) y de [calidad](docs/informes/calidad.md).
 - **Gestión del proyecto:** el tablero y sus reglas, en [`docs/gestion/`](docs/gestion/README.md).
 - **[Lecciones aprendidas](docs/lecciones-aprendidas.md)** y la **[declaración de uso de IA](docs/uso-de-ia.md)**.
 
@@ -400,8 +515,9 @@ tero-devops/
 │   ├── adr/            # Decisiones de arquitectura (ADR)
 │   ├── diagramas/      # Arquitectura, CI, CD y ramas: fuentes en Mermaid y sus imágenes
 │   ├── gestion/        # El tablero del proyecto y sus reglas
-│   ├── informes/       # Informes de seguridad y de análisis estático
-│   ├── runbooks/       # Las alarmas, volver a una versión anterior e interpretar un plan
+│   ├── informes/       # Informes de seguridad, de análisis estático y de calidad
+│   ├── runbooks/       # Las alarmas, volver a una versión anterior, interpretar un plan,
+│   │                   # rotar una credencial y diagnosticar un pipeline
 │   ├── lecciones-aprendidas.md
 │   └── uso-de-ia.md    # Declaración de uso de IA
 ├── infra/              # Terraform: Dev, Test y Prod en AWS (ver infra/README.md)
