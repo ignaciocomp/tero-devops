@@ -112,7 +112,7 @@ Con el `apply` de `infra/`, como el resto del ambiente: no hay paso de build. Te
 
 - **El código va en LF** (`.gitattributes`), y el zip, con modo de archivo fijo: da el mismo hash en Windows y en Linux. Un `apply` desde otra máquina no redespliega la función si el código no cambió.
 - **El plan y el apply van en la misma máquina:** el apply de un plan guardado necesita el zip que armó el plan. Por eso el CD (#26) planea y aplica en el mismo job ([ADR 0007](../../docs/adr/0007-cd.md)).
-- **Cada mail tiene que confirmar su suscripción** al tópico de avisos: en el primer apply de cada ambiente, y en Test y Prod cada vez que el CD los vuelve a crear. Hasta que alguien confirma, no llega ningún aviso.
+- **Cada mail tiene que confirmar su suscripción** al tópico de avisos: en Dev, una vez, y en Test y Prod, cada vez que el CD los crea. Hasta que alguien confirma, no llega ningún aviso.
 
 ## Antes del primer apply
 
@@ -186,7 +186,7 @@ Con una sesión del lab, desde `infra/`:
    cp alarmas.auto.tfvars.example alarmas.auto.tfvars   # y poner los mails del equipo
    ```
 
-   En el plan, cada `aws_sns_topic_subscription.email` tiene que decir `must be replaced` (o `will be created`), y ninguna `will be destroyed`.
+   En el plan, ninguna `aws_sns_topic_subscription.email` puede decir `will be destroyed`. Las que el ambiente ya tiene no aparecen, y las que faltan dicen `will be created`.
 
 2. Que los mails estén confirmados en el tópico de avisos. Si alguno dice `PendingConfirmation`, confirmarlo desde el mail de AWS:
 

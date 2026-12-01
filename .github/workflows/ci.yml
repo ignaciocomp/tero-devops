@@ -51,8 +51,9 @@ env:
   SEMGREP_MAX_WARNINGS: "1"
   # Servicios con imagen propia. carts se construye desde src/cart (el resto, desde src/<servicio>)
   SERVICIOS: ui catalog carts checkout orders admin
-  # Pruebas de la Lambda de alertas: el mismo Python que el runtime python3.13 (3.13.18). boto3 y
-  # pytest van fijos y con hash en serverless/alertas/tests/requirements.txt (ver el ADR 0006).
+  # Pruebas de la Lambda de alertas: el mismo Python que la imagen public.ecr.aws/lambda/python:3.13
+  # al 2026-11-28 (3.13.18); el runtime de AWS puede traer otro. boto3 y pytest van fijos y con
+  # hash en serverless/alertas/tests/requirements.txt (ver el ADR 0006).
   PYTHON_IMAGE: python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 jobs:

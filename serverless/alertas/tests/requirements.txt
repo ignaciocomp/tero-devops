@@ -1,7 +1,8 @@
 # Solo para las pruebas: la función no lleva dependencias y usa el boto3 del runtime python3.13.
 # boto3, botocore y sus dependencias van en las versiones de public.ecr.aws/lambda/python:3.13
-# (digest sha256:5e8b82c6...) al 2026-11-28: así Stubber valida contra el mismo modelo de las APIs
-# que va a usar la función. Con hash, pip instala exactamente estos wheels (--require-hashes).
+# (digest sha256:5e8b82c6...) al 2026-11-28: Stubber valida contra el modelo de las APIs de esa
+# imagen. El runtime de AWS puede traer un botocore anterior: en Dev, el 2026-11-30, no conocía
+# startFromHead (ADR 0006). Con hash, pip instala exactamente estos wheels (--require-hashes).
 # Se llama requirements.txt, y no requirements-dev.txt, para que Trivy fs lo escanee en el CI.
 boto3==1.43.127 \
     --hash=sha256:47f87f89b10e62f5191bd98674beb0dd52ed368c19fcdfef2ef38ead31126f49

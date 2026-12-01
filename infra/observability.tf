@@ -40,8 +40,8 @@ resource "aws_sns_topic" "avisos" {
 # mails no se versionan: van en infra/alarmas.auto.tfvars, que git ignora y Terraform carga solo
 # en cada plan y apply (ver el README). Un apply sin ese archivo borra las suscripciones.
 # Están en avisos, y no en alarmas: así llega un solo mail por cambio de estado, el aviso con
-# contexto (o el crudo, si la Lambda falla). Pasaron de alarmas a avisos con el #29, y eso
-# reemplazó cada suscripción: cada mail confirma de nuevo, una vez por ambiente.
+# contexto (o el crudo, si la Lambda falla). Cada mail confirma su suscripción: en Dev, una vez, y
+# en Test y Prod, cada vez que el CD los crea.
 resource "aws_sns_topic_subscription" "email" {
   for_each = toset(var.alarm_emails)
 
