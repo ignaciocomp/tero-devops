@@ -11,7 +11,9 @@
 # 3. Gate: la colección de Newman contra la ui_url del ambiente.
 # 4. Si el apply o Newman fallan y el ambiente ya tenía otro SHA, vuelve a ese SHA, lo prueba y
 #    termina con error, así el CD no pasa al ambiente siguiente. Si el ambiente se creó en esta
-#    corrida, termina con error sin rollback, y el paso siguiente del workflow lo destruye.
+#    corrida, termina con error sin rollback, y el paso siguiente del workflow lo destruye (Test y
+#    Prod, salvo con mantener_test o mantener_prod) o lo pausa (Dev, salvo con pausar_dev
+#    desmarcado).
 #    El rollback vuelve las imágenes, no la infra: el infra/ es el del commit que corre el workflow.
 #
 # --probar-rollback (solo Dev): el gate corre contra una ruta que no existe, así falla a propósito
@@ -262,7 +264,7 @@ error "En $AMBIENTE falló $fallo con $SHA."
 resumen "- **Falló $fallo.**"
 
 if [ -z "$ANTERIOR" ] || [ "$ANTERIOR" = "$SHA" ]; then
-  resumen "- Sin rollback: $AMBIENTE no tenía otro SHA. Si se creó en esta corrida, el paso siguiente lo destruye (Test y Prod) o lo pausa (Dev)."
+  resumen "- Sin rollback: $AMBIENTE no tenía otro SHA. Si se creó en esta corrida, el paso siguiente lo destruye (Test y Prod, salvo con \`mantener_test\` o \`mantener_prod\`) o lo pausa (Dev, salvo con \`pausar_dev\` desmarcado)."
   exit 1
 fi
 
