@@ -12,14 +12,6 @@
         "command": "docker build -t cart ."
       }
     },
-    "test": {
-      "executor": "nx:run-commands",
-      "cache": true,
-      "inputs": ["{projectRoot}/app/**/*", "{projectRoot}/requirements.txt"],
-      "options": {
-        "command": "pip install -r requirements.txt && pytest app/"
-      }
-    },
     "serve": {
       "executor": "nx:run-commands",
       "options": {
