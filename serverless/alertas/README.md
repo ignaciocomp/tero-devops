@@ -87,6 +87,8 @@ Qué hacer con cada una, cómo leer el mail crudo y cómo apagar la función en 
 
 44 pruebas de pytest con botocore Stubber: cada llamada a AWS tiene su respuesta encolada, y Stubber valida los parámetros y las respuestas contra el modelo de cada API. Una de ellas cambia los clientes por unos lentos, que le descuentan al reloj lo que tarda cada llamada, para probar que publicar siempre tiene su tiempo. No hacen falta credenciales ni red, salvo para instalar las dependencias.
 
+pytest-cov mide la cobertura de líneas y ramas de `src/`, y la corrida falla si baja del mínimo de `.coveragerc`: 93 %, lo medido el 2026-12-01. El mínimo es un trinquete: si una corrida mide más, se puede subir con un PR, y no se baja. El reporte, con las líneas que no cubre ninguna prueba, sale al final de la corrida.
+
 En Windows no hay Python, así que corren en un contenedor, con la misma imagen que el CI. Desde `serverless/alertas`, en Git Bash:
 
 ```bash
@@ -102,7 +104,7 @@ En PowerShell:
 docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -e PIP_ONLY_BINARY=:all: -v "${PWD}:/src:ro" -w /src python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 sh -c 'pip install -q --user --require-hashes --root-user-action=ignore -r tests/requirements.txt && python -m pytest -q'
 ```
 
-- `tests/requirements.txt` fija boto3 y botocore en 1.43.127, las versiones de la imagen `public.ecr.aws/lambda/python:3.13` al 2026-11-28, y pytest con sus dependencias, todo con hash. Las pruebas pasan también en esa imagen, con su boto3. Pero el runtime que corre en AWS puede traer un botocore anterior: en Dev, el 2026-11-30, `FilterLogEvents` rechazó `startFromHead`, que botocore conoce desde junio de 2026. Por eso la función repite la búsqueda sin ese parámetro si el SDK no lo conoce, y una prueba cubre ese caso.
+- `tests/requirements.txt` fija boto3 y botocore en 1.43.127, las versiones de la imagen `public.ecr.aws/lambda/python:3.13` al 2026-11-28, y pytest y pytest-cov con sus dependencias, todo con hash. Las pruebas pasan también en esa imagen, con su boto3. Pero el runtime que corre en AWS puede traer un botocore anterior: en Dev, el 2026-11-30, `FilterLogEvents` rechazó `startFromHead`, que botocore conoce desde junio de 2026. Por eso la función repite la búsqueda sin ese parámetro si el SDK no lo conoce, y cuatro pruebas cubren ese caso.
 - `tests/eventos/` tiene los mensajes de CloudWatch que usan las pruebas, con la cuenta `123456789012`. Salen del esquema documentado, porque se escribieron antes de que las alarmas se aplicaran en Dev, el 2026-11-30: hay que reemplazarlos por los reales que registra la línea `alarma recibida` (ver "Cómo leer sus logs"), sin la cuenta ni ARNs de suscripción.
 - En el CI corren en el job `Lambda de alertas (pytest)`, con el mismo comando, el usuario del runner y el código de solo lectura.
 
@@ -250,3 +252,4 @@ fields @timestamp, msg, alarma, estado, asunto, message_id, contexto_faltante
 | `tests/eventos/` | Mensajes de CloudWatch de ejemplo |
 | `tests/requirements.txt` | Las dependencias de las pruebas, fijas y con hash |
 | `pytest.ini` | La configuración de pytest |
+| `.coveragerc` | La cobertura: qué mide y el mínimo |

@@ -10,8 +10,7 @@
     "build": "nest build",
     "serve": "nest start",
     "serve:dev": "nest start --watch",
-    "serve:prod": "node dist/main",
-    "test": "exit 0"
+    "serve:prod": "node dist/main"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.3",

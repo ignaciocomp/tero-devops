@@ -147,7 +147,7 @@ El aviso no lleva secretos, porque los logs no los llevan (la prueba de humo lo 
 
 ### Pruebas
 
-- **El handler:** 44 pruebas de pytest con botocore Stubber, que valida cada parámetro y cada respuesta contra el modelo de la API. Corren en `python:3.13.18-slim-trixie` fijada por digest, con boto3 y botocore 1.43.127, las versiones de `public.ecr.aws/lambda/python:3.13`. Las dependencias van con versión y hash en `serverless/alertas/tests/requirements.txt`, que se llama así para que Trivy `fs` lo escanee.
+- **El handler:** 44 pruebas de pytest con botocore Stubber, que valida cada parámetro y cada respuesta contra el modelo de la API. Corren en `python:3.13.18-slim-trixie` fijada por digest, con boto3 y botocore 1.43.127, las versiones de `public.ecr.aws/lambda/python:3.13`. Las dependencias van con versión y hash en `serverless/alertas/tests/requirements.txt`, que se llama así para que Trivy `fs` lo escanee. Desde el 2026-12-01, pytest-cov mide la cobertura de líneas y ramas, y la corrida falla si baja del 93 % (`.coveragerc`).
 - **Terraform:** `infra/tests/alertas.tftest.hcl`, con providers simulados: los dos caminos de IAM, el cableado (los tópicos, la suscripción, el permiso, `on_failure` y las alarmas de respaldo), la función con su grupo de logs, el interruptor y el dashboard.
 - **El CI:** un job nuevo, `Lambda de alertas (pytest)`, en paralelo con los demás. No lo esperan `imagenes` ni `publicar`, porque la Lambda no es una imagen.
 

@@ -4,10 +4,11 @@
 - **Código analizado:** `main` en `a9e93bb`, el merge del #62.
 - **Corridas:** la del CI en el push de ese commit (46460721703, en verde) y tres del CD del mismo día: 46466863506, el despliegue en Dev; 46468389939, la prueba del rollback, y 46469940431, la primera corrida completa, de Dev a Prod. Los resultados salen de sus logs. Los conteos por grupo salen del código.
 - **Relacionado con:** el issue #21 y los requisitos de testing y calidad de la entrega. Las decisiones sobre los gates están en los ADR [0003](../adr/0003-ci-y-quality-gates.md) y [0007](../adr/0007-cd.md), y los hallazgos, en los informes de [análisis estático](analisis-estatico.md) y de [seguridad](seguridad.md).
+- **Actualización (2026-12-01):** la Lambda tiene 44 pruebas, y su job mide la cobertura de líneas y ramas con un mínimo de 93 %, que solo sube (recomendación 2). Se sacaron los dos `test` que no probaban nada (recomendación 4). El resto sigue siendo la foto de `a9e93bb`.
 
 ## Interpretación
 
-Las pruebas de Tero miran el sistema de punta a punta, y pasan. La prueba de humo pasa 53 de 53 en el CI. Newman pasa 12 de 12 en el CI y en Dev, Test y Prod. Cuando lo hicimos fallar a propósito, el gate del CD frenó un despliegue y volvió al SHA anterior. La infraestructura y la Lambda de alertas tienen sus propias pruebas: 20 de `terraform test` por ambiente y 41 de pytest. Lo que falta está un nivel más abajo: ninguno de los seis servicios tiene pruebas unitarias, así que su cobertura es 0 %, y ningún job mide la cobertura, tampoco la de la Lambda. Sabemos que el stack anda, pero no qué función falla cuando algo se rompe, y las ramas que no recorren ni la compra ni los casos de error de la prueba de humo no las mira nada. El análisis estático no encuentra nada bloqueante: 2 hallazgos, ninguno ERROR. Pero Semgrep busca patrones inseguros, no mide mantenibilidad, y los problemas más serios del código salieron de la revisión manual. Lo primero es sumar pruebas unitarias donde ya hubo fallas y medir la cobertura con un umbral que solo pueda mejorar, como el de Semgrep.
+Las pruebas de Tero miran el sistema de punta a punta, y pasan. La prueba de humo pasa 53 de 53 en el CI. Newman pasa 12 de 12 en el CI y en Dev, Test y Prod. Cuando lo hicimos fallar a propósito, el gate del CD frenó un despliegue y volvió al SHA anterior. La infraestructura y la Lambda de alertas tienen sus propias pruebas: 20 de `terraform test` por ambiente y 44 de pytest, que cubren el 93 % de la Lambda. Lo que falta está un nivel más abajo: ninguno de los seis servicios tiene pruebas unitarias, así que su cobertura es 0 %, y ningún job la mide. Sabemos que el stack anda, pero no qué función falla cuando algo se rompe, y las ramas que no recorren ni la compra ni los casos de error de la prueba de humo no las mira nada. El análisis estático no encuentra nada bloqueante: 2 hallazgos, ninguno ERROR. Pero Semgrep busca patrones inseguros, no mide mantenibilidad, y los problemas más serios del código salieron de la revisión manual. Lo primero es sumar pruebas unitarias donde ya hubo fallas, con la cobertura medida y un mínimo que solo pueda subir, como el de la Lambda.
 
 ## Qué cubren las pruebas
 
@@ -16,7 +17,7 @@ Las pruebas de Tero miran el sistema de punta a punta, y pasan. La prueba de hum
 | Prueba de humo (`scripts/smoke-test.sh`) | El stack de compose: los seis servicios, TLS, contraseñas, la caída de la base, los logs y los puertos | CI (job `imagenes`), con las imágenes recién escaneadas, y en local | 53 pruebas | 53 de 53 |
 | Integración (Newman, `tests/newman`) | Una compra completa a través de la UI, del catálogo a la orden | CI, después de la prueba de humo, y CD, después de cada despliegue | 6 requests, 12 aserciones | CI: 12 de 12. CD: 12 de 12 en Dev, Test y Prod (46469940431) |
 | Infraestructura (`terraform test`, `infra/tests`) | El plan de cada ambiente con providers simulados, más `fmt -check` y `validate` | CI (job `infra`), con el `.tfvars` de Dev, Test y Prod | 20 bloques `run` por ambiente: 60 en cada corrida del CI | 20 de 20 en los tres |
-| Lambda de alertas (pytest, `serverless/alertas/tests`) | El handler, con las llamadas a AWS simuladas | CI (job `lambda`) | 41 pruebas | 41 de 41, en 0,43 s |
+| Lambda de alertas (pytest, `serverless/alertas/tests`) | El handler, con las llamadas a AWS simuladas | CI (job `lambda`) | 44 pruebas, con la cobertura de líneas y ramas | 41 de 41 en `a9e93bb`. El 2026-12-01, con la imagen del CI: 44 de 44 y 93 % de cobertura |
 
 ### Prueba de humo: 53 pruebas
 
@@ -51,16 +52,16 @@ La colección hace lo mismo que una persona en la tienda: lista el catálogo, ag
 - El CI los corre con el `.tfvars` de cada ambiente. Antes corren `init` con `-lockfile=readonly`, `fmt -check` y `validate`.
 - Qué comprueba cada uno: [README de `infra/`](../../infra/README.md#6-pruebas-sin-aws).
 
-### pytest de la Lambda: 41 pruebas
+### pytest de la Lambda: 44 pruebas
 
 - botocore Stubber contesta cada llamada a AWS y la valida contra el modelo de boto3 1.43.127, la versión de la imagen `public.ecr.aws/lambda/python:3.13` al 2026-11-28. No hacen falta credenciales ni red.
-- Cubren las alarmas de Tero (9), que el aviso salga aunque falte contexto (9), los mensajes que no son una alarma y el loop (9), los logs de la función (3) y el formato del aviso (11).
+- Cubren las alarmas de Tero (9), que el aviso salga aunque falte contexto (12, cuatro de ellas sobre la búsqueda sin `startFromHead`), los mensajes que no son una alarma y el loop (9), los logs de la función (3) y el formato del aviso (11).
+- pytest-cov mide la cobertura de líneas y ramas de `src/`: 93 %, con 22 de 461 líneas y 22 de 168 ramas sin cubrir. El job falla si baja del mínimo de `serverless/alertas/.coveragerc`, que arrancó en ese número y solo sube.
 - Corren en `python:3.13.18-slim-trixie`, el mismo Python de esa imagen, con las dependencias fijas y con hash. Detalle en el [README de la Lambda](../../serverless/alertas/README.md#las-pruebas).
 
 ## Qué no cubren
 
-- **Cobertura de los servicios: 0 %.** Los seis servicios no tienen ninguna prueba unitaria: no hay un solo archivo de prueba en `src/`. Ningún job mide la cobertura, tampoco en la Lambda, que tiene 41 pruebas pero corre pytest sin `pytest-cov`.
-- **Hay dos `test` que parecen pruebas y no lo son.** En checkout, el script `test` de `package.json` es `exit 0`: pasa siempre. En carts, `project.json` tiene un target `test` que corre `pytest app/`, pero no hay pruebas en `app/` y pytest no está en `requirements.txt`.
+- **Cobertura de los servicios: 0 %.** Los seis servicios no tienen ninguna prueba unitaria: no hay un solo archivo de prueba en `src/`. Ningún job mide su cobertura: solo la de la Lambda, desde el 2026-12-01.
 - **Todo es de caja negra.** La prueba de humo y Newman dicen que el stack anda, pero no qué función falla, y no ven las ramas del código que el flujo no recorre.
 - **En la nube corre solo Newman,** porque la prueba de humo necesita compose. Después de cada despliegue, el apply espera a que los seis servicios queden estables (`wait_for_steady_state`), y Newman prueba el camino de una compra. Nada más. De admin solo se sabe que pasa el health check del ALB: su login y sus lecturas de la base no se prueban, porque Newman entra por la tienda y el 8081 está cerrado en los tres ambientes (`admin_allowed_cidrs = []`).
 - **Newman prueba solo el camino feliz.** Las respuestas de error (un checkout inexistente, un id inválido) las mira la prueba de humo, y solo en compose.
@@ -84,7 +85,7 @@ Están en `.github/workflows/ci.yml`, con cada herramienta en un contenedor con 
 | Prueba de humo | `scripts/smoke-test.sh` | Falla una prueba | No hay | 53 de 53 |
 | Integración | Newman 6.2.3 | Falla una aserción o un request, o no corre ninguna aserción | No hay | 12 de 12 |
 | Terraform | Terraform 1.16.6 | Un archivo sin formato, un error de `validate` o una prueba que falla | No hay | 20 de 20 por ambiente |
-| Lambda | pytest 9.2.0 | Falla una prueba | No hay | 41 de 41 |
+| Lambda | pytest 9.2.0 y pytest-cov 7.1.0 | Falla una prueba, o la cobertura de líneas y ramas baja del mínimo de `.coveragerc` (93 %) | No hay: el mínimo no se baja | 41 de 41 en `a9e93bb`, sin cobertura. El 2026-12-01: 44 de 44 y 93 % |
 
 - **Frenan el merge.** Seis jobs son checks obligatorios en la protección de `main`: secretos, SAST y calidad, dependencias, Terraform, la Lambda e imágenes, que incluye la prueba de humo y Newman. Con uno en rojo, o sin terminar, GitHub no deja mergear ([ADR 0002](../adr/0002-estrategia-de-ramas.md)). Consultado con la API el 2026-11-30: son esos seis.
 - **Frenan la publicación.** `publicar` corre solo en un push a `main`, y solo si pasaron secretos, SAST, dependencias e imágenes. Sube los mismos tar que se escanearon y probaron.
@@ -92,7 +93,7 @@ Están en `.github/workflows/ci.yml`, con cada herramienta en un contenedor con 
 
 ### Cómo leemos los umbrales que pide la letra
 
-- **Cobertura mínima:** no hay. Los seis servicios no tienen pruebas unitarias, y en la Lambda, que sí tiene, nadie mide la cobertura. Son las recomendaciones 1 y 2.
+- **Cobertura mínima:** en la Lambda, 93 % de líneas y ramas desde el 2026-12-01: arrancó en lo medido y solo sube. Los seis servicios no tienen pruebas unitarias, así que no hay qué medir: es la recomendación 1, y cuando las tengan, cada uno suma su mínimo (recomendación 2).
 - **Máximo de code smells:** lo más parecido es el conteo de WARNING y MEDIUM de Semgrep, con tope 1. Funciona como un trinquete: arrancó en la línea base medida y solo baja. Pero Semgrep no mide duplicación, complejidad ni code smells: eso queda para SonarQube Cloud (#20).
 - **CRITICAL o HIGH:** la letra pide bloquear el pipeline ante las CRITICAL o HIGH "sin parche disponible". Bloqueamos las que tienen parche: una sin parche no tiene versión a la cual subir y dejaría el pipeline en rojo sin nada que hacer. Las que no tienen parche se informan en cada corrida y se revisan con fecha, y cuando sale el parche, el gate falla solo en la corrida siguiente ([ADR 0003](../adr/0003-ci-y-quality-gates.md#cómo-interpretamos-bloquear-critical-o-high)).
 
@@ -109,9 +110,9 @@ Están en `.github/workflows/ci.yml`, con cada herramienta en un contenedor con 
 En orden de prioridad:
 
 1. **Pruebas unitarias donde ya hubo fallas.** Empezar por lo chico y con historia: `postgresDSN` y `checkSSLMode` de catalog (`src/catalog/repository/dsn.go`), `buildDSN` de orders (`src/orders/main.go`), la reconexión de carts (`src/cart/app/postgres_service.py`), el login de admin (`/auth/login`, en `src/admin/src/app.ts`) y el subtotal y el total de checkout (`src/checkout/src/checkout/checkout.service.ts`). Hoy esos casos se prueban solo de punta a punta: el DSN, el `sslmode`, la reconexión de carts y el login de admin, con la prueba de humo, en compose; el subtotal, con Newman (request 4), y el total, con ninguna prueba. Cada job nuevo del CI tiene que entrar en los checks obligatorios.
-2. **Medir la cobertura y hacerla gate, con trinquete.** Como `SEMGREP_MAX_WARNINGS`, pero al revés: un mínimo que arranca en lo medido y solo sube, con un PR. Se puede empezar por la Lambda, que ya tiene 41 pruebas: sumar `pytest-cov` a `serverless/alertas/tests/requirements.txt`, con su hash, como el resto. Después, cada servicio con su herramienta: la cobertura de `go test` en catalog y orders, `pytest-cov` en carts y un runner como Jest en checkout, que ya tiene `@nestjs/testing` entre sus dependencias de desarrollo.
+2. **Medir la cobertura y hacerla gate, con trinquete.** Como `SEMGREP_MAX_WARNINGS`, pero al revés: un mínimo que arranca en lo medido y solo sube, con un PR. **Hecho en la Lambda el 2026-12-01:** `pytest-cov` en `serverless/alertas/tests/requirements.txt`, con su hash, y el mínimo de 93 % en `.coveragerc`. Falta cada servicio, con su herramienta: la cobertura de `go test` en catalog y orders, `pytest-cov` en carts y un runner como Jest en checkout, que ya tiene `@nestjs/testing` entre sus dependencias de desarrollo.
 3. **SonarQube Cloud (#20).** Con los reportes de cobertura del punto 2, su quality gate puede exigir cobertura en el código nuevo. Además mide duplicación y code smells, que Semgrep no mide.
-4. **Sacar los `test` que no prueban nada.** Reemplazar el `exit 0` de checkout y el target `test` de carts por las pruebas del punto 1, o borrarlos. Un `test` en verde no tiene que poder leerse como cobertura.
+4. **Sacar los `test` que no prueban nada.** **Hecho el 2026-12-01:** se borraron el script `test` de checkout, que era `exit 0` y pasaba siempre, y el target `test` de carts, que corría `pytest app/` sin pruebas en `app/`. Un `test` en verde no tiene que poder leerse como cobertura. Cuando haya pruebas del punto 1, vuelven con un comando que las corra.
 5. **Que la prueba de humo busque la orden por id**, como Newman, o dejarle esa comprobación a Newman y sacarla.
 6. **Casos de error en Newman.** Sumar a la colección respuestas de error que ya mira la prueba de humo, como el 404 de un checkout inexistente, así el gate del CD también las ve en la nube.
 7. **Una prueba de carga corta contra Dev**, con k6 o similar, para conocer la latencia y el throughput normales antes de ajustar los umbrales de las alarmas (5 % de 5xx y 85 % de memoria, por defecto).

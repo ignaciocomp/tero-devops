@@ -161,7 +161,7 @@ Cada PR y cada push a `main` corren el workflow [`.github/workflows/ci.yml`](.gi
 | Secretos | Gitleaks sobre todo el historial, con las reglas de `.gitleaks.toml` | encuentra un secreto que no esté en `.gitleaksignore` |
 | SAST y calidad | Semgrep, con los packs del registry y las reglas propias de `.semgrep/` | hay un hallazgo ERROR, CRITICAL o HIGH, o más WARNING/MEDIUM que el umbral |
 | Dependencias | Trivy sobre el repo | hay una vulnerabilidad CRITICAL o HIGH con parche disponible |
-| Lambda de alertas | pytest con botocore Stubber, sobre `serverless/alertas`, en un contenedor de Python fijado por digest. Corre en paralelo y no frena la publicación de las imágenes | falla alguna prueba |
+| Lambda de alertas | pytest con botocore Stubber, sobre `serverless/alertas`, en un contenedor de Python fijado por digest, con la cobertura de líneas y ramas que mide pytest-cov. Corre en paralelo y no frena la publicación de las imágenes | falla alguna prueba, o la cobertura baja del mínimo de `serverless/alertas/.coveragerc` (93 %) |
 | Imágenes | Trivy sobre cada una de las seis imágenes, antes de publicarlas | lo mismo, para paquetes del sistema y de cada lenguaje |
 | Prueba de humo | `scripts/smoke-test.sh` con el stack levantado con esas mismas imágenes | falla alguna prueba |
 | Pruebas de integración | Newman con la colección de `tests/newman`, contra el mismo stack | falla una aserción del flujo de compra, o no corre ninguna |

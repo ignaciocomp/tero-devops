@@ -6,6 +6,7 @@
 - **Actualización (2026-11-28):** se sumó el gate de pruebas de integración con Newman (issue #19, observación 4 de la auditoría). Ver [Pruebas de integración (Newman)](#pruebas-de-integración-newman).
 - **Actualización (2026-11-28):** se sumó el job `infra`, que corre `fmt`, `validate` y `terraform test` sobre `infra/`. Ver [Terraform](#terraform).
 - **Actualización (2026-11-28):** se sumó el job `lambda`, con las pruebas de la Lambda de alertas (issue #29, [ADR 0006](0006-lambda-de-alertas.md)).
+- **Actualización (2026-12-01):** el job `lambda` mide la cobertura de líneas y ramas con pytest-cov, y falla si baja del mínimo de `serverless/alertas/.coveragerc`. Arrancó en lo medido, 93 %, y funciona como un trinquete: solo sube, con un PR, como `SEMGREP_MAX_WARNINGS` solo baja.
 
 ## Contexto
 
@@ -47,7 +48,7 @@ Desde el #29 (2026-11-28) hay un job más, **lambda**, con las pruebas de la Lam
 | SAST (seguridad) | Semgrep 1.186.0 | Código y Dockerfiles, packs `p/default`, `p/golang`, `p/python`, `p/javascript`, `p/typescript`, `p/nodejs` y `p/dockerfile`, más las reglas propias de `.semgrep/` (desde el PR del #18) | Hay al menos un hallazgo ERROR, CRITICAL o HIGH | `nosemgrep: <regla>` en la línea, con justificación |
 | Análisis estático (calidad) | Semgrep 1.186.0 | Lo mismo | Los hallazgos WARNING o MEDIUM superan `SEMGREP_MAX_WARNINGS` (hoy 1, la línea base medida) | Se baja el umbral con un PR |
 | Dependencias (SCA) | Trivy 0.76.2 `fs` | `package-lock.json`, `yarn.lock`, `go.mod` y `requirements.txt` | Hay una vulnerabilidad CRITICAL o HIGH **con parche disponible** | `.trivyignore`, solo si tiene parche y no se puede aplicar todavía; con justificación y vencimiento |
-| Lambda de alertas | pytest 9.2.0, con botocore Stubber | `serverless/alertas`: el handler, contra el modelo de las APIs de boto3 1.43.127, la versión de la imagen del runtime al 2026-11-28 (el de AWS puede traer una anterior: [ADR 0006](0006-lambda-de-alertas.md)) | Falla alguna prueba (41 al sumarlo, el 2026-11-28) | No hay |
+| Lambda de alertas | pytest 9.2.0, con botocore Stubber, y pytest-cov 7.1.0 | `serverless/alertas`: el handler, contra el modelo de las APIs de boto3 1.43.127, la versión de la imagen del runtime al 2026-11-28 (el de AWS puede traer una anterior: [ADR 0006](0006-lambda-de-alertas.md)) | Falla alguna prueba (41 al sumarlo, el 2026-11-28), o la cobertura de líneas y ramas baja del mínimo de `.coveragerc` (93 % desde el 2026-12-01) | No hay: el mínimo no se baja |
 | Imágenes | Trivy 0.76.2 `image` | El tar de cada una de las seis imágenes: paquetes de Debian y dependencias de cada lenguaje | Igual que dependencias | `.trivyignore` |
 | Prueba de humo | `scripts/smoke-test.sh` | El stack levantado con las imágenes escaneadas | Falla alguna prueba (eran 27 al escribir este ADR) | No hay |
 | Pruebas de integración | Newman 6.2.3 | El mismo stack: una compra a través de la UI, del catálogo a la orden (`tests/newman`) | Falla alguna aserción (12 al sumarlo) o algún request, o no corre ninguna aserción | No hay |
