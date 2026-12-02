@@ -112,9 +112,11 @@ resource "aws_vpc_security_group_ingress_rule" "app_from_app" {
   description                  = "Entre servicios (Service Connect)"
 }
 
-# Dos security groups sin reglas, que solo sirven de llave: la base acepta a quien tiene db_clients
-# (catalog, carts, orders y admin), y Redis a quien tiene redis_clients (checkout). Así ui no llega
-# a ninguno de los dos, y checkout no llega a la base.
+# Security groups sin reglas, que solo sirven de llave: la base acepta a quien tiene db_clients
+# (catalog, carts, orders y admin), Redis a quien tiene redis_clients (checkout), y el ALB interno a
+# quien tiene internal_alb_clients (ui y checkout, los únicos que llaman a otros servicios). Así ui
+# no llega a la base ni a Redis, checkout no llega a la base, y admin, que está expuesto en el
+# 8081, no llega por el ALB interno a catalog ni a sus rutas /chaos, que no piden autenticación.
 resource "aws_security_group" "db_clients" {
   name        = "${local.name}-db-clients"
   description = "Servicios de ${local.name} que usan PostgreSQL"
@@ -129,6 +131,19 @@ resource "aws_security_group" "redis_clients" {
   vpc_id      = module.network.vpc_id
 
   tags = { Name = "${local.name}-redis-clients" }
+}
+
+# Solo con el ALB interno. Con service_connect no existe: los servicios se llaman directo, y el
+# security group app deja que los seis se llamen entre ellos (app_from_app), así que admin sí
+# llega a catalog.
+resource "aws_security_group" "internal_alb_clients" {
+  count = var.service_connect ? 0 : 1
+
+  name        = "${local.name}-alb-interno-clients"
+  description = "Servicios de ${local.name} que llaman por el ALB interno"
+  vpc_id      = module.network.vpc_id
+
+  tags = { Name = "${local.name}-alb-interno-clients" }
 }
 
 # Salida abierta: las tareas bajan las imágenes de GHCR (fuera de AWS) y llaman a las APIs de

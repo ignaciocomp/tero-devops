@@ -107,7 +107,7 @@ variable "deletion_protection" {
 }
 
 variable "db_final_snapshot" {
-  description = "Si es true, al destruir la base queda un snapshot final, con un nombre único por cada base creada."
+  description = "Si es true, al destruir la base queda un snapshot final, tero-<ambiente>-final-<sufijo>. El sufijo cambia cada vez que se crea el ambiente, pero no si se reemplaza solo la base: en ese caso, antes del destroy hay que borrar el snapshot anterior (README de infra, Apagar un ambiente)."
   type        = bool
 }
 

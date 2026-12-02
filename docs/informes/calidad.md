@@ -4,11 +4,12 @@
 - **Código analizado:** `main` en `a9e93bb`, el merge del #62.
 - **Corridas:** la del CI en el push de ese commit (46460721703, en verde) y tres del CD del mismo día: 46466863506, el despliegue en Dev; 46468389939, la prueba del rollback, y 46469940431, la primera corrida completa, de Dev a Prod. Los resultados salen de sus logs. Los conteos por grupo salen del código.
 - **Relacionado con:** el issue #21 y los requisitos de testing y calidad de la entrega. Las decisiones sobre los gates están en los ADR [0003](../adr/0003-ci-y-quality-gates.md) y [0007](../adr/0007-cd.md), y los hallazgos, en los informes de [análisis estático](analisis-estatico.md) y de [seguridad](seguridad.md).
-- **Actualización (2026-12-01):** la Lambda tiene 44 pruebas, y su job mide la cobertura de líneas y ramas con un mínimo de 93 %, que solo sube (recomendación 2). Se sacaron los dos `test` que no probaban nada (recomendación 4). El resto sigue siendo la foto de `a9e93bb`.
+- **Actualización (2026-12-01):** la Lambda tiene 44 pruebas, y su job mide la cobertura de líneas y ramas con un mínimo de 93 %, que solo sube (recomendación 2). Se sacaron los dos `test` que no probaban nada (recomendación 4).
+- **Actualización (2026-12-02):** `terraform test` tiene 21 bloques `run` por ambiente, y mira también lo que planifican los módulos, no solo las variables (#47 y #49). El resto sigue siendo la foto de `a9e93bb`.
 
 ## Interpretación
 
-Las pruebas de Tero miran el sistema de punta a punta, y pasan. La prueba de humo pasa 53 de 53 en el CI. Newman pasa 12 de 12 en el CI y en Dev, Test y Prod. Cuando lo hicimos fallar a propósito, el gate del CD frenó un despliegue y volvió al SHA anterior. La infraestructura y la Lambda de alertas tienen sus propias pruebas: 20 de `terraform test` por ambiente y 44 de pytest, que cubren el 93 % de la Lambda. Lo que falta está un nivel más abajo: ninguno de los seis servicios tiene pruebas unitarias, así que su cobertura es 0 %, y ningún job la mide. Sabemos que el stack anda, pero no qué función falla cuando algo se rompe, y las ramas que no recorren ni la compra ni los casos de error de la prueba de humo no las mira nada. El análisis estático no encuentra nada bloqueante: 2 hallazgos, ninguno ERROR. Pero Semgrep busca patrones inseguros, no mide mantenibilidad, y los problemas más serios del código salieron de la revisión manual. Lo primero es sumar pruebas unitarias donde ya hubo fallas, con la cobertura medida y un mínimo que solo pueda subir, como el de la Lambda.
+Las pruebas de Tero miran el sistema de punta a punta, y pasan. La prueba de humo pasa 53 de 53 en el CI. Newman pasa 12 de 12 en el CI y en Dev, Test y Prod. Cuando lo hicimos fallar a propósito, el gate del CD frenó un despliegue y volvió al SHA anterior. La infraestructura y la Lambda de alertas tienen sus propias pruebas: 21 de `terraform test` por ambiente y 44 de pytest, que cubren el 93 % de la Lambda. Lo que falta está un nivel más abajo: ninguno de los seis servicios tiene pruebas unitarias, así que su cobertura es 0 %, y ningún job la mide. Sabemos que el stack anda, pero no qué función falla cuando algo se rompe, y las ramas que no recorren ni la compra ni los casos de error de la prueba de humo no las mira nada. El análisis estático no encuentra nada bloqueante: 2 hallazgos, ninguno ERROR. Pero Semgrep busca patrones inseguros, no mide mantenibilidad, y los problemas más serios del código salieron de la revisión manual. Lo primero es sumar pruebas unitarias donde ya hubo fallas, con la cobertura medida y un mínimo que solo pueda subir, como el de la Lambda.
 
 ## Qué cubren las pruebas
 
@@ -16,7 +17,7 @@ Las pruebas de Tero miran el sistema de punta a punta, y pasan. La prueba de hum
 |---|---|---|---|---|
 | Prueba de humo (`scripts/smoke-test.sh`) | El stack de compose: los seis servicios, TLS, contraseñas, la caída de la base, los logs y los puertos | CI (job `imagenes`), con las imágenes recién escaneadas, y en local | 53 pruebas | 53 de 53 |
 | Integración (Newman, `tests/newman`) | Una compra completa a través de la UI, del catálogo a la orden | CI, después de la prueba de humo, y CD, después de cada despliegue | 6 requests, 12 aserciones | CI: 12 de 12. CD: 12 de 12 en Dev, Test y Prod (46469940431) |
-| Infraestructura (`terraform test`, `infra/tests`) | El plan de cada ambiente con providers simulados, más `fmt -check` y `validate` | CI (job `infra`), con el `.tfvars` de Dev, Test y Prod | 20 bloques `run` por ambiente: 60 en cada corrida del CI | 20 de 20 en los tres |
+| Infraestructura (`terraform test`, `infra/tests`) | El plan de cada ambiente con providers simulados, más `fmt -check` y `validate` | CI (job `infra`), con el `.tfvars` de Dev, Test y Prod | 21 bloques `run` por ambiente: 63 en cada corrida del CI | 20 de 20 en los tres en `a9e93bb`. El 2026-12-02, con la imagen del CI: 21 de 21 en los tres |
 | Lambda de alertas (pytest, `serverless/alertas/tests`) | El handler, con las llamadas a AWS simuladas | CI (job `lambda`) | 44 pruebas, con la cobertura de líneas y ramas | 41 de 41 en `a9e93bb`. El 2026-12-01, con la imagen del CI: 44 de 44 y 93 % de cobertura |
 
 ### Prueba de humo: 53 pruebas
@@ -45,9 +46,10 @@ La colección hace lo mismo que una persona en la tienda: lista el catálogo, ag
   - Corrida 46469940431, la primera completa, con `a9e93bb`: Newman pasó 12 de 12 en Dev, Test y Prod. Test y Prod se crearon de cero, Prod después de la aprobación, y se destruyeron al final. Dev quedó pausado.
 - **En la nube cubre algo que compose no:** checkout se conecta a ElastiCache con TLS (`rediss://`, en `infra/services.tf`), y los requests 4 y 5 pasan por ahí.
 
-### `terraform test`: 20 por ambiente
+### `terraform test`: 21 por ambiente
 
-- Tres archivos en `infra/tests`: `plan.tftest.hcl` (9), `observability.tftest.hcl` (4) y `alertas.tftest.hcl` (7). Todos los `run` son `command = plan`, con providers simulados (`mock_provider`): sin credenciales y sin costo.
+- Tres archivos en `infra/tests`: `plan.tftest.hcl` (10), `observability.tftest.hcl` (4) y `alertas.tftest.hcl` (7). Todos los `run` son `command = plan`, con providers simulados (`mock_provider`): sin credenciales y sin costo.
+- `plan.tftest.hcl` mira también lo que planifican los módulos, con outputs que exponen para eso: Multi-AZ, el NAT, que los servicios esperen el despliegue y se puedan redesplegar, que la versión de cada clave llegue a RDS, a ElastiCache y a los servicios que la usan, y a quién aceptan la base y Redis. Se probó haciéndolo fallar: con cada una de las seis regresiones del #47, y con la base o Redis abiertos al security group app, la prueba falla en el ambiente que la sufre. Antes, las ocho pasaban.
 - Cinco son negativos: esperan que una validación falle (`expect_failures`). Prueban que no se acepten un `image_tag` que no es un SHA, un admin abierto a internet, un mapa de servicios incompleto, un mail inválido ni un umbral de memoria fuera de rango.
 - El CI los corre con el `.tfvars` de cada ambiente. Antes corren `init` con `-lockfile=readonly`, `fmt -check` y `validate`.
 - Qué comprueba cada uno: [README de `infra/`](../../infra/README.md#6-pruebas-sin-aws).
@@ -84,7 +86,7 @@ Están en `.github/workflows/ci.yml`, con cada herramienta en un contenedor con 
 | Imágenes | Trivy 0.76.2 `image`, sobre el tar de cada imagen, antes de publicarla | Lo mismo, por imagen | `.trivyignore` | 0, en las 6 imágenes |
 | Prueba de humo | `scripts/smoke-test.sh` | Falla una prueba | No hay | 53 de 53 |
 | Integración | Newman 6.2.3 | Falla una aserción o un request, o no corre ninguna aserción | No hay | 12 de 12 |
-| Terraform | Terraform 1.16.6 | Un archivo sin formato, un error de `validate` o una prueba que falla | No hay | 20 de 20 por ambiente |
+| Terraform | Terraform 1.16.6 | Un archivo sin formato, un error de `validate` o una prueba que falla | No hay | 20 de 20 por ambiente en `a9e93bb`. El 2026-12-02: 21 de 21 |
 | Lambda | pytest 9.2.0 y pytest-cov 7.1.0 | Falla una prueba, o la cobertura de líneas y ramas baja del mínimo de `.coveragerc` (93 %) | No hay: el mínimo no se baja | 41 de 41 en `a9e93bb`, sin cobertura. El 2026-12-01: 44 de 44 y 93 % |
 
 - **Frenan el merge.** Seis jobs son checks obligatorios en la protección de `main`: secretos, SAST y calidad, dependencias, Terraform, la Lambda e imágenes, que incluye la prueba de humo y Newman. Con uno en rojo, o sin terminar, GitHub no deja mergear ([ADR 0002](../adr/0002-estrategia-de-ramas.md)). Consultado con la API el 2026-11-30: son esos seis.

@@ -221,7 +221,7 @@ Estos pasos corren aunque el despliegue haya fallado (`always()`), también si e
 
 | En el resumen | Qué quiere decir | Qué hacer |
 |---|---|---|
-| "`<ambiente>` quedó prendido: falló el destroy." | Test o Prod siguen gastando crédito | "Apagar un ambiente", del [README de `infra/`](../../infra/README.md), a mano. Si el error es del lock, ver "Cuando falla un apply" |
+| "`<ambiente>` quedó prendido: falló el destroy." | Test o Prod siguen gastando crédito | "Apagar un ambiente", del [README de `infra/`](../../infra/README.md), a mano. Si el error es del lock, ver "Cuando falla un apply". Si es `DBSnapshotAlreadyExists` (en Prod), primero se borra el snapshot viejo: "Si el snapshot final ya existe", en el mismo README |
 | "`<ambiente>` puede haber quedado prendido: destruir.sh cortó antes de terminar." | Cortó antes del destroy, por ejemplo con la sesión vencida | Lo mismo, con credenciales nuevas |
 | "`<ambiente>` quedó prendido: no había un SHA para destruirlo." | No estaba el SHA del último apply ni el de la corrida | Lo mismo: para destruir sirve cualquier SHA válido |
 | Aviso `No se pudo apagar la protección contra borrado: ...` | En Prod, falló el apply que apaga la protección de la base y del ALB | Si después falló el destroy, "Apagar un ambiente", a mano |

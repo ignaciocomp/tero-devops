@@ -224,7 +224,7 @@ Lo hace el dueño del repo, una sola vez:
 ### Al terminar
 
 - **Dev** queda pausado (salvo con `pausar_dev` desmarcado), y **Test y Prod**, destruidos (salvo con `mantener_test` o `mantener_prod`).
-- De Prod queda el snapshot final de la base, que se borra a mano cuando ya no sirve.
+- De Prod queda el snapshot final de la base, que se borra a mano cuando ya no sirve. Si la base de Prod se reemplazó desde que se creó el ambiente, el destroy choca con el snapshot de la base vieja: antes hay que borrarlo ([Si el snapshot final ya existe](infra/README.md#si-el-snapshot-final-ya-existe), en el README de `infra/`).
 - **El resumen de la corrida** dice, por ambiente, qué SHA se desplegó, los planes, cuántas aserciones de Newman pasaron, si hubo rollback y qué quedó prendido. Los reportes JUnit quedan como artifact (`newman-<ambiente>`).
 - **Si un apply se cortó** (por ejemplo, porque venció la sesión), el estado que no se pudo subir queda cifrado en el artifact `estado-<ambiente>`, por un día. Qué hacer con él está en el ADR 0007, en "Si la sesión vence en medio de un apply".
 

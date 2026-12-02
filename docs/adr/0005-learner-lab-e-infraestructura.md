@@ -5,6 +5,7 @@
 - **Relacionada con:** el issue #15 (decidir la nube), el #17 (base de Terraform, PR #44), el [ADR 0003](0003-ci-y-quality-gates.md) (excepciones de Semgrep) y el [ADR 0004](0004-tls-y-credenciales-hacia-los-datos.md) (TLS y credenciales hacia los datos).
 - **Actualización (2026-11-28, con el #29):** la fila de Lambda decía "Permitidas" con solo 8 acciones simuladas, y el provider usa más. Ahora dice cuáles se simularon, y lo que falta está en el [ADR 0006](0006-lambda-de-alertas.md#lo-que-se-simuló-en-el-learner-lab-y-lo-que-falta). Además, los avisos ya no dicen solo qué alarma cambió de estado: el tópico de avisos lleva extractos de los logs (ver "Riesgos aceptados").
 - **Actualización (2026-11-29):** el crédito total es de USD 40, y con él ni Dev solo llega prendido a la defensa. Dev pasa a pausarse (los seis servicios en 0 y la base parada, unos USD 2 por día) y se prende para las sesiones de trabajo. Test y Prod se crean y se destruyen en cada corrida del CD ([ADR 0007](0007-cd.md)). Cambian la fila del crédito, "Costo" y "Consecuencias".
+- **Actualización (2026-12-02):** el ALB interno acepta solo a ui y checkout, los que llaman a otros servicios (#49). El snapshot final de Prod no lleva un nombre único por base, como decía: el sufijo cambia cada vez que se crea el ambiente, no cuando se reemplaza solo la base. En ese caso, antes del destroy hay que borrar el snapshot de la base vieja (#50, README de `infra/`, "Si el snapshot final ya existe"). Cambian dos filas de "Qué cambia en el Terraform" y el riesgo aceptado de los listeners del ALB interno.
 
 ## Contexto
 
@@ -42,9 +43,9 @@ El simulador evalúa las políticas de IAM. Una cuota o un límite del lab puede
 |---|---|---|
 | No se pueden crear roles | `LabRole` es el rol de **ejecución**: con él ECS baja las imágenes, escribe los logs y lee los secretos. Esas credenciales no llegan a los contenedores | `lab_role_name = "LabRole"` |
 | `LabRole` tiene permisos casi de consola | Las tareas van **sin rol de tarea**. Ningún servicio llama a las APIs de AWS, y un RCE en ui o en admin no hereda nada | (automático con `lab_role_name`) |
-| Cloud Map está denegado, así que Service Connect no se puede usar | Los servicios se llaman a través de un **ALB interno**, con un listener por cada servicio que llama otro. Las URL van en las mismas variables de entorno, así que la aplicación no cambia | `service_connect = false` |
+| Cloud Map está denegado, así que Service Connect no se puede usar | Los servicios se llaman a través de un **ALB interno**, con un listener por cada servicio que llama otro. Las URL van en las mismas variables de entorno, así que la aplicación no cambia. El ALB interno acepta solo a ui y checkout, los que llaman a otros servicios (#49) | `service_connect = false` |
 | El crédito es limitado (USD 40) | Dev se pausa y se prende para las sesiones. Test y Prod se crean para las corridas del CD y la defensa, y se destruyen después. Container Insights queda apagado | `container_insights = "disabled"` |
-| Prod se destruye y se vuelve a crear | La protección contra borrado de la base y del ALB sale de una sola variable, el snapshot final lleva un nombre único y los secretos se borran en el momento | `deletion_protection`, `secret_recovery_window_days = 0` |
+| Prod se destruye y se vuelve a crear | La protección contra borrado de la base y del ALB sale de una sola variable, el snapshot final lleva un sufijo nuevo cada vez que se crea el ambiente y los secretos se borran en el momento. Si se reemplaza solo la base, el sufijo no cambia: antes del destroy hay que borrar el snapshot de la base vieja ("Si el snapshot final ya existe", en el README de `infra/`) | `deletion_protection`, `secret_recovery_window_days = 0` |
 
 En una cuenta propia alcanza con `lab_role_name = null` (Terraform crea roles con permisos mínimos) y `service_connect = true`.
 
@@ -86,7 +87,7 @@ Son hallazgos reales de Semgrep que quedan con `nosemgrep`, según el caso "ries
 | Hallazgo | Dónde | Por qué se acepta | Mejora prevista | Revisión |
 |---|---|---|---|---|
 | `insecure-load-balancer-tls-version` (listeners HTTP) | `infra/alb.tf`: el 80 y el 8081 del ALB público | No hay dominio propio para emitir un certificado en ACM. admin queda cerrado salvo para `admin_allowed_cidrs` | Dominio y certificado de ACM, con un redirect de 80 a 443 | 2026-12-31 |
-| `insecure-load-balancer-tls-version` (listeners HTTP) | `infra/alb.tf`: los cuatro del ALB interno | El tráfico no sale de la VPC, y el ALB interno solo acepta conexiones de los servicios | TLS también adentro, con una CA privada, si se usa una cuenta propia | 2026-12-31 |
+| `insecure-load-balancer-tls-version` (listeners HTTP) | `infra/alb.tf`: los cuatro del ALB interno | El tráfico no sale de la VPC, y el ALB interno solo acepta conexiones de ui y checkout, los servicios que llaman a otros | TLS también adentro, con una CA privada, si se usa una cuenta propia | 2026-12-31 |
 | `aws-elb-access-logs-not-enabled` | `infra/alb.tf`: los dos ALB | Los access logs piden un bucket S3 con su política. Mientras, cada request queda en los logs JSON de los servicios y el ALB publica sus métricas en CloudWatch | Bucket S3 de access logs con vencimiento | 2026-12-31 |
 
 Los `nosemgrep` de `aws-cloudwatch-log-group-unencrypted` y `aws-secretsmanager-secret-unencrypted` no son riesgos aceptados, son **falsos positivos**: CloudWatch Logs y Secrets Manager ya cifran con claves de AWS, y la regla solo pide una clave propia de KMS.

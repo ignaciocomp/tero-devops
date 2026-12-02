@@ -27,6 +27,6 @@ flowchart TB
   equipo -.->|":8081, solo desde<br/>admin_allowed_cidrs<br/>(hoy vacío: nadie)"| alb
   alb -->|ui y admin| servicios
   externos -.->|al arrancar cada tarea| servicios
-  servicios <-->|entre servicios| albint
+  servicios <-->|"entre servicios:<br/>solo ui y checkout"| albint
   servicios -->|"catalog, carts, orders<br/>y admin: SQL con TLS"| rds
   servicios -->|"checkout:<br/>rediss://"| redis
