@@ -30,6 +30,8 @@ Lo que aprendimos armando Tero, con lo que pasó y lo que cambiamos. Cada punto 
 
 **Un gate se prueba haciéndolo fallar.** Varias veces probamos que un gate funcionaba rompiendo a propósito lo que mira: una aserción de Newman (#52), una regla de Prod en `terraform test`, el formato de un `.tf`, cambios en el handler de la Lambda. Un gate que nunca vimos fallar puede estar pasando por la razón equivocada.
 
+**Un gate puede frenar el pipeline por algo que ningún cambio trajo.** El ADR 0003 lo prevé, y pasó el 1/12. Dos PRs pasaron el gate a las 00:07, con una base de Trivy que todavía no tenía una vulnerabilidad crítica de `cross-spawn`, que checkout trae por `rimraf`. Cuando se mergearon, a las 22:05, el CI de `main` ya la vio: el gate falló y sus imágenes no se publicaron, que es lo que tenía que pasar. También quedó frenado un PR de documentación, y el arreglo fueron tres líneas del `yarn.lock`. Lo que faltó fue enterarse antes: el advisory estaba en la base de GitHub desde el 30/11 a las 23:58, pero nosotros solo mirábamos la de Trivy, y solo cuando corre el CI (informe de seguridad).
+
 **Las imágenes oficiales también se abandonan.** La imagen `postman/newman` quedó sobre Node 16, sin soporte, con decenas de vulnerabilidades. Newman corre con `npx` sobre la imagen de Node, con la versión y la fecha de las dependencias fijas (ADR 0003). Fijar por digest no alcanza si lo que se fija está muerto.
 
 **Las reglas por defecto no ven todo.** Gitleaks no detecta las credenciales de baja entropía del commit inicial (`retailpassword`, `admin`): hicieron falta reglas propias en `.gitleaks.toml` (ADR 0003).
@@ -48,3 +50,4 @@ Lo que aprendimos armando Tero, con lo que pasó y lo que cambiamos. Cada punto 
 - Armar el CD temprano, aunque fuera solo hasta Dev: varias cosas (el zip de la Lambda, el falso negativo de `state list | grep -q`) aparecieron recién al automatizar.
 - Prender el workflow del Project que pasa a Hecho un issue al cerrarse, desde el primer día.
 - Definir desde el principio qué checks son obligatorios y cómo se llaman, para no tener que renombrarlos con PRs abiertos.
+- Sumar Dependabot desde el primer día, como recomienda el informe de seguridad: avisa cuando una vulnerabilidad entra a la base de advisories de GitHub, sin esperar a un push.

@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-11-22
 - **Código analizado:** `main` en `5f19eae` (antes) y la rama `ci/seguridad-y-build` con las correcciones (después).
-- **Actualizado:** 2026-11-27, con los hallazgos de la revisión manual que resolvió el PR del #18, y 2026-11-28, con el Redis de la nube del PR #44 y con la Lambda de alertas del #29.
+- **Actualizado:** 2026-11-27, con los hallazgos de la revisión manual que resolvió el PR del #18; 2026-11-28, con el Redis de la nube del PR #44 y con la Lambda de alertas del #29; y 2026-12-01, con la vulnerabilidad de `cross-spawn` que puso en rojo el gate de dependencias.
 - **Herramientas:** Gitleaks 8.30.1, Trivy 0.76.2 y Semgrep 1.186.0, con las mismas versiones y opciones que el pipeline (ver el [ADR 0003](../adr/0003-ci-y-quality-gates.md)).
 
 ## Resumen
@@ -66,6 +66,18 @@ Todas tenían versión corregida, así que ninguna se aceptó como excepción.
 
 Después de los cambios, la prueba de humo pasa las 27 pruebas con las imágenes nuevas.
 
+### Una vulnerabilidad nueva en `cross-spawn` (2026-12-01)
+
+El 2026-11-28, `cross-spawn` publicó la 7.1.0 con el advisory GHSA-ghv9-86vm-4v8m (CVE-2026-137199): en Windows, no escapaba bien los argumentos de los archivos `.bat` y `.cmd`, y se podían inyectar comandos. La base de advisories de GitHub lo sumó el 2026-11-30 a las 23:58 (hora de Uruguay), como CRITICAL. checkout tenía la 7.0.6, que llega por `rimraf` → `glob` → `foreground-child`. Como `rimraf` es dependencia de producción, también estaba en la imagen.
+
+El #67 y el #68 se mergearon el 2026-12-01 a las 22:05, con el gate en verde: como PRs lo habían pasado a las 00:07, con una base de Trivy que todavía no tenía el advisory, y el CI no volvió a correr hasta esos merges. En `main`, el gate de dependencias falló en los dos (80ddaa5 y af0ae88), aunque ninguno de los dos cambios trajo la vulnerabilidad. Es lo que prevé el [ADR 0003](../adr/0003-ci-y-quality-gates.md): el pipeline puede ponerse rojo sin cambios en el código. Las imágenes de esos dos merges no se publicaron, así que lo más nuevo que podía desplegar el CD era `d5e3f82`, el merge del #66. El #69, que se abrió después y solo cambia documentación, tampoco se podía mergear.
+
+`cross-spawn` se subió a la 7.1.2 con `yarn up -R cross-spawn`, dentro del rango `^7.0.6` que pide `foreground-child`. En el `yarn.lock` cambia solo su entrada, y `package.json` queda igual. Trivy da como corregida la 7.1.0, pero la 7.1.1 corrige otra inyección de comandos que la 7.1.0 dejaba abierta: la CVE-2026-137197 (GHSA-w3gc-668g-rf8f), HIGH según el advisory de `cross-spawn`. Todavía no está en la base de advisories de GitHub, así que con la 7.1.0 el gate volvería a fallar cuando llegue. La 7.1.2, además, corrige una regresión de la 7.1.0. El paquete de npm tiene el mismo código que el tag `v7.1.2` del repositorio de `cross-spawn`, y no tiene scripts de instalación.
+
+En Linux, donde corren los contenedores y el CI, la falla no se puede explotar, y la versión nueva se comporta igual que la anterior: todo lo que cambia está en código que solo corre en Windows. Aun así, no correspondía una excepción en `.trivyignore`, que es para los parches que todavía no se pueden aplicar: este se podía aplicar sin tocar nada más.
+
+Es el caso al que apunta la recomendación 4: Dependabot avisa cuando una vulnerabilidad entra a la base de advisories de GitHub, sin esperar a un push. Sigue pendiente, y el repo tiene las alertas de Dependabot apagadas.
+
 ## Vulnerabilidades sin parche
 
 El gate falla con las CRITICAL y HIGH que **tienen** parche (`--ignore-unfixed`). Las que no tienen parche no lo hacen fallar: el paso de informe del pipeline las lista en cada corrida, y acá quedan registradas con su justificación y una fecha de revisión. Todas son paquetes del sistema operativo de las imágenes base (Debian 13).
@@ -128,6 +140,7 @@ Riesgos aceptados por el #19, con su justificación en el [ADR 0003](../adr/0003
 3. Agregar un lockfile para carts (por ejemplo `pip-compile --generate-hashes`), así el escaneo del repo también ve las dependencias transitivas. Hoy solo se ven en la imagen.
 4. Sumar Dependabot (acciones, módulos de Go, npm y pip) para recibir PRs de actualización antes de que el gate frene el pipeline.
 5. Revisar la tabla de vulnerabilidades sin parche antes del 2026-12-31. Si antes sale un parche, el gate lo avisa solo. Las de Newman, en cambio, no las ve ningún gate: se vuelven a medir a mano, con los comandos de la evidencia del ADR 0003.
+6. Sacar `rimraf` y el script `prebuild` de checkout. Yarn 4 no corre `prebuild` antes de `build`, así que el build no lo usa, y es lo único que lleva `cross-spawn` a la imagen. En el `yarn.lock` seguiría, por `@nestjs/cli`, como dependencia de desarrollo.
 
 ## Cómo repetirlo
 
