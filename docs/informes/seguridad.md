@@ -23,8 +23,9 @@ Las 125 de imágenes se reparten así: catalog 52, orders 45, checkout 24 y cart
 
 Con las reglas por defecto, Gitleaks no encuentra nada en el historial. Eso es engañoso: el commit inicial `56fd8cb` tenía contraseñas escritas en `docker-compose.yml` y en `src/admin/src/app.ts` (`retailpassword`, `admin`, `change-me-in-production`). Son de baja entropía, así que no se parecen a un token y las reglas por defecto las pasan por alto.
 
-Por eso `.gitleaks.toml` suma cinco reglas propias:
+Por eso `.gitleaks.toml` suma seis reglas propias:
 - una clave con `password` o `secret` y un valor literal en `docker-compose*.yml` o `.env.example`;
+- una línea `requirepass` o `masterauth` de Redis con valor literal, en un `redis.conf` o en el `configs` del compose, donde la clave va separada por un espacio y la regla anterior no la ve. Un `--requirepass` en el `command` del compose no lo ve ninguna de las reglas propias;
 - un valor por defecto literal en TypeScript o JavaScript (`process.env.X_PASSWORD || 'admin'`);
 - en Go, un default literal en `getenv("X_PASSWORD", "valor")`;
 - en Go, un default literal en un tag `env:"X_PASSWORD,default=valor"`;
