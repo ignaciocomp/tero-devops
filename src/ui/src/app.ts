@@ -48,4 +48,9 @@ app.get('/health', (_req, res) => res.send('OK'));
 app.use(errorHandler(logger));
 
 const port = parseInt(process.env.PORT || '8080', 10);
-app.listen(port, () => logger.info('listening', { port }));
+const server = app.listen(port, () => logger.info('listening', { port }));
+// El idle timeout de los ALB es de 60 s, y Node cierra las conexiones inactivas a los 5 s. Si el
+// ALB reusa una conexión que Node está cerrando, responde 502. Por eso Node las mantiene 65 s,
+// más que el ALB, y headersTimeout queda un segundo por encima del keep-alive.
+server.keepAliveTimeout = 65 * 1000;
+server.headersTimeout = 66 * 1000;
