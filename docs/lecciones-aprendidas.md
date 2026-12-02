@@ -38,7 +38,7 @@ Lo que aprendimos armando Tero, con lo que pasó y lo que cambiamos. Cada punto 
 
 ## Trabajo en equipo
 
-**El tablero solo sirve si se mueve.** Entre el 22 y el 28/11 nadie movió una tarjeta, aunque se mergearon y cerraron varios issues: el tablero quedó seis días atrasado. Ahora cada movimiento tiene un responsable y, antes de cada captura, un script compara el tablero con el estado real de los issues (`docs/gestion/README.md`).
+**El tablero solo sirve si se mueve.** Entre el 22 y el 28/11 nadie movió una tarjeta, aunque se mergearon y cerraron varios issues: el tablero quedó seis días atrasado. Le pusimos un responsable a cada movimiento y no alcanzó: entre el 29 y el 30/11 volvió a quedar quieto más de un día y medio. Antes de cada captura, un script compara el tablero con el estado real de los issues (`docs/gestion/README.md`).
 
 **La revisión encuentra lo que las pruebas no.** Los problemas más serios (las claves desparejadas, la alarma ciega con la tienda caída, el orden del merge de los checks) salieron en revisiones, no en el CI. Revisar con tiempo, y con el código corriendo, rinde más que revisar el diff (las revisiones del #44, del #46 y del #54).
 
