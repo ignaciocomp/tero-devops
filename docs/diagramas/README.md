@@ -41,7 +41,7 @@ Fuente: [`ci.mmd`](ci.mmd). Las etapas de seguridad van en rojo. Detalle en `.gi
 - **Gitleaks, Semgrep y Trivy sobre las dependencias** frenan las imágenes: si alguno falla, no se construyen.
 - Después: build de las seis imágenes, **Trivy sobre cada imagen**, y la prueba de humo y Newman con el stack de compose.
 - **En `main`**, publica en GHCR exactamente lo que probó, con el SHA como tag.
-- Terraform y las pruebas de la Lambda corren en paralelo y no frenan la publicación, pero son checks obligatorios.
+- Terraform, las pruebas de la Lambda y SonarQube Cloud corren en paralelo y no frenan la publicación. Los dos primeros son checks obligatorios, y SonarQube Cloud lo va a ser cuando el dueño lo active (README, "Activar SonarQube Cloud").
 - **Protección de `main`** (ADR 0002): ningún PR entra sin los checks obligatorios en verde y la aprobación de la otra persona.
 
 ### CD

@@ -7,6 +7,7 @@
 - **Actualización (2026-11-28):** se sumó el job `infra`, que corre `fmt`, `validate` y `terraform test` sobre `infra/`. Ver [Terraform](#terraform).
 - **Actualización (2026-11-28):** se sumó el job `lambda`, con las pruebas de la Lambda de alertas (issue #29, [ADR 0006](0006-lambda-de-alertas.md)).
 - **Actualización (2026-12-01):** el job `lambda` mide la cobertura de líneas y ramas con pytest-cov, y falla si baja del mínimo de `serverless/alertas/.coveragerc`. Arrancó en lo medido, 93 %, y funciona como un trinquete: solo sube, con un PR, como `SEMGREP_MAX_WARNINGS` solo baja.
+- **Actualización (2026-12-02):** se sumó el job `calidad`, que analiza el código con SonarQube Cloud y, en cada PR hacia `main`, espera su quality gate (issue #20, observación 4 de la auditoría). Hasta que el dueño cargue el secret `SONAR_TOKEN`, pasa sin analizar. Ver [SonarQube Cloud](#sonarqube-cloud).
 
 ## Contexto
 
@@ -29,7 +30,8 @@ sast ──────────┼──> imagenes ──> publicar (solo pu
 dependencias ──┘
 infra: en paralelo con todo, sin depender de ningún otro job
 lambda: las pruebas de la Lambda de alertas, en paralelo con todos (no frena a imagenes)
-resumen: corre siempre al final, con el resultado de los siete
+calidad: SonarQube Cloud, en paralelo con todos (no frena a imagenes ni a publicar)
+resumen: corre siempre al final, con el resultado de los ocho
 ```
 
 1. **secretos, sast y dependencias** corren en paralelo sobre el código.
@@ -40,6 +42,8 @@ resumen: corre siempre al final, con el resultado de los siete
 
 Desde el #29 (2026-11-28) hay un job más, **lambda**, con las pruebas de la Lambda de alertas ([ADR 0006](0006-lambda-de-alertas.md)). Corre en paralelo con los demás, y ni `imagenes` ni `publicar` lo esperan: la Lambda no es una imagen, y la despliega Terraform. Sigue la convención del workflow: Python en un contenedor con versión y digest, sin acciones nuevas, con el usuario del runner y el código de solo lectura.
 
+Desde el #20 (2026-12-02) hay otro, **calidad**, que manda el código a SonarQube Cloud y, en un PR hacia `main`, espera su quality gate. Tampoco lo esperan `imagenes` ni `publicar`. Es el primer gate que manda el código a un servicio externo, con un secret propio y una acción de terceros: ver [SonarQube Cloud](#sonarqube-cloud).
+
 ### Gates y umbrales
 
 | Gate | Herramienta | Qué analiza | Corta el build si | Excepciones |
@@ -47,6 +51,7 @@ Desde el #29 (2026-11-28) hay un job más, **lambda**, con las pruebas de la Lam
 | Secretos | Gitleaks 8.30.1 | Todo el historial de git (`fetch-depth: 0`), con las reglas por defecto más las de `.gitleaks.toml` | Hay al menos un hallazgo | `.gitleaksignore`, por fingerprint |
 | SAST (seguridad) | Semgrep 1.186.0 | Código y Dockerfiles, packs `p/default`, `p/golang`, `p/python`, `p/javascript`, `p/typescript`, `p/nodejs` y `p/dockerfile`, más las reglas propias de `.semgrep/` (desde el PR del #18) | Hay al menos un hallazgo ERROR, CRITICAL o HIGH | `nosemgrep: <regla>` en la línea, con justificación |
 | Análisis estático (calidad) | Semgrep 1.186.0 | Lo mismo | Los hallazgos WARNING o MEDIUM superan `SEMGREP_MAX_WARNINGS` (hoy 1, la línea base medida) | Se baja el umbral con un PR |
+| Mantenibilidad (desde el #20) | SonarQube Cloud, con `SonarSource/sonarqube-scan-action` 8.5.1 | El código de los seis servicios y de la Lambda de alertas, según `sonar-project.properties` | En un PR hacia `main`, el código nuevo no pasa el quality gate Sonar way: un bug, una vulnerabilidad, más deuda técnica que la nota A, un hotspot sin revisar o más de 3 % de duplicación. La cobertura queda afuera hasta que haya reportes | Se marcan en SonarQube Cloud y se explican en el PR (ver "Cómo se maneja una excepción") |
 | Dependencias (SCA) | Trivy 0.76.2 `fs` | `package-lock.json`, `yarn.lock`, `go.mod` y `requirements.txt` | Hay una vulnerabilidad CRITICAL o HIGH **con parche disponible** | `.trivyignore`, solo si tiene parche y no se puede aplicar todavía; con justificación y vencimiento |
 | Lambda de alertas | pytest 9.2.0, con botocore Stubber, y pytest-cov 7.1.0 | `serverless/alertas`: el handler, contra el modelo de las APIs de boto3 1.43.127, la versión de la imagen del runtime al 2026-11-28 (el de AWS puede traer una anterior: [ADR 0006](0006-lambda-de-alertas.md)) | Falla alguna prueba (41 al sumarlo, el 2026-11-28), o la cobertura de líneas y ramas baja del mínimo de `.coveragerc` (93 % desde el 2026-12-01) | No hay: el mínimo no se baja |
 | Imágenes | Trivy 0.76.2 `image` | El tar de cada una de las seis imágenes: paquetes de Debian y dependencias de cada lenguaje | Igual que dependencias | `.trivyignore` |
@@ -116,6 +121,30 @@ El job `infra` corre lo mismo que la sección "Pruebas sin AWS" del [README de `
 - **Si falla un paso, sigue con los demás**, así el resumen de la corrida muestra los tres ambientes y no solo el primero que falla. Si falla `init`, corta ahí.
 - **Es un check obligatorio** de la protección de `main` desde que entra la Lambda de alertas (#29), junto con el de la Lambda: así la protección y el [ADR 0002](0002-estrategia-de-ramas.md) cambian a la vez.
 
+### SonarQube Cloud
+
+Agregado el 2026-12-02, con el issue #20 (observación 4 de la auditoría). Semgrep busca patrones inseguros, pero no mide mantenibilidad: duplicación, complejidad ni code smells ([informe de análisis estático](../informes/analisis-estatico.md#interpretación)). El job `calidad` manda el código a SonarQube Cloud, que lo analiza y le aplica su quality gate. Los umbrales, y cómo se complementa con Semgrep, están en el [informe de análisis estático](../informes/analisis-estatico.md#sonarqube-cloud).
+
+- **Qué analiza.** Lo dice `sonar-project.properties`: `src/` (los seis servicios, con sus Dockerfiles) y `serverless/alertas/src`, sin dependencias ni archivos generados, y las pruebas de la Lambda como pruebas. `infra/`, `scripts/` y los workflows quedan afuera por ahora. SonarQube Cloud sabe analizar Terraform, shell y GitHub Actions, pero lo que pidió la auditoría es la mantenibilidad del código, y sumar carpetas es un cambio aparte, con su propia primera medición. El checkout trae todo el historial (`fetch-depth: 0`): SonarQube Cloud usa el blame de git para saber qué es código nuevo.
+- **El quality gate es Sonar way, tal cual viene.** El plan Free, el de los repos públicos, no permite quality gates propios: eso queda para los planes Team y Enterprise. Sonar way mira solo el código nuevo y cubre lo que pedía el informe de análisis estático (0 bugs y 0 vulnerabilidades nuevas, duplicación de hasta 3 %). En lugar de un tope de code smells, limita la deuda técnica del código nuevo.
+- **La cobertura queda afuera, por ahora.** Sonar way pide 80 % en el código nuevo. Los servicios no tienen pruebas unitarias, y la Lambda mide su cobertura en su job, pero no deja un reporte que SonarQube Cloud pueda leer. Sin reporte, SonarQube Cloud cuenta como no cubiertas todas las líneas ejecutables: cualquier PR con 20 líneas nuevas o más fallaría con 0 %. Por eso cada parte va en `sonar.coverage.exclusions` hasta tener su reporte: así su cobertura no se calcula y la condición no se evalúa. Cuando una parte tenga reporte, sale de la lista y se suma la ruta del reporte en el mismo PR (recomendación 2 del [informe de calidad](../informes/calidad.md#recomendaciones)).
+- **Frena en el PR, no en `main`.** En un PR hacia `main`, el scanner espera el resultado del gate (`sonar.qualitygate.wait=true`, hasta 300 s) y falla si no pasa: el job queda en rojo y, como check obligatorio, frena el merge. En un push a `main` solo sube el análisis, que es la base contra la que se comparan los PRs, sin esperar el gate. En `main` no lo espera por tres motivos:
+  - En `main`, el código nuevo sale de la definición del proyecto (los últimos 30 días), no de un cambio. Entra, por ejemplo, lo que se mergeó antes de activar SonarQube Cloud, que nunca pasó por el gate: el de `main` podría fallar por eso, sin que el último merge tenga nada que ver.
+  - En el primer análisis de una rama, el gate todavía no está calculado, y con `sonar.qualitygate.wait` el scanner falla igual. En el foro de SonarSource lo reconocieron como un problema abierto.
+  - Un job en rojo pone en rojo la corrida de `main`, y el CD no despliega un SHA sin su CI en verde ([ADR 0007](0007-cd.md)).
+
+  Si el análisis de `main` falla, por ejemplo porque SonarQube Cloud no respondió o venció el token, el job falla igual: es un aviso que hay que atender. Se vuelve a correr solo ese job, sin volver a publicar ([runbook](../runbooks/diagnosticar-un-pipeline.md#calidad-sonarqube-cloud)).
+- **Cuándo no analiza.** Lo decide el primer paso del job. Si no analiza, el job pasa, con un aviso (`::notice::`) y el motivo en el resumen de la corrida, salvo cuando falta el token con SonarQube Cloud activado:
+  - Sin el secret `SONAR_TOKEN`, mientras `SONARQUBE_ACTIVO` esté en `false`, en el `env` del workflow. Así el job puede entrar a `main` antes que la cuenta, y el check se vuelve obligatorio después. Cuando el dueño activa SonarQube Cloud, pasa a `true` con un PR (README, "Activar SonarQube Cloud", paso 10), y desde ahí, sin el token, el job falla con un `::error::`, salvo en un fork: un check obligatorio no puede quedar en verde sin analizar porque se borró el secret. Va en el `env` y no en una variable del repositorio, como `SEMGREP_MAX_WARNINGS`, para que el cambio pase por un PR. Si se suma Dependabot (recomendación 4 del [informe de seguridad](../informes/seguridad.md#recomendaciones)), sus PRs no reciben los secrets de Actions: el token se carga también en los de Dependabot.
+  - En un PR desde un fork, porque GitHub no les pasa los secrets. Para esos PRs, una guía del foro de SonarSource, escrita por un usuario, propone un segundo workflow con `workflow_run`, que corre con secrets sobre código ajeno. No lo sumamos: el repo no recibe PRs de forks, y ese patrón pide sus propios cuidados.
+  - En un PR que no va a `main`, como el #52, porque el plan Free analiza solo la rama principal y los PRs hacia ella. Lo que traen se analiza en el PR que lo lleva a `main`.
+- **No frena a `imagenes` ni a `publicar`,** como `infra` y `lambda`: el análisis no cambia las imágenes, y una caída de SonarQube Cloud no tiene por qué frenar una publicación. El merge sí lo frena, como check obligatorio.
+- **Permisos mínimos.** El job tiene solo `contents: read`, el del workflow. El PR lo decora SonarQube Cloud con su app de GitHub (el estado del gate y los hallazgos), no el workflow con el `GITHUB_TOKEN`. `SONAR_TOKEN` llega solo a los dos pasos que lo usan, por `env:`. Lo que no es mínimo es el token: tiene todos los permisos del dueño en SonarQube Cloud (ver "El token es personal").
+- **La acción va fijada por SHA.** Es la primera acción de terceros del workflow, y es la oficial de SonarSource. Baja el scanner de `binaries.sonarsource.com` y verifica su firma antes de correrlo. En 2025 tuvo dos vulnerabilidades de inyección (CVE-2025-58178 y CVE-2025-59844, corregidas en la 5.3.1 y en la 6.0.0). La 8.5.1 no está afectada, y el único argumento que recibe sale del paso anterior (`true` o `false`), no del PR.
+- **El token es personal.** Con un token guardado, en el plan Free tiene que ser personal: los de organización, que se pueden limitar a un proyecto, son de Team y Enterprise. Un token personal tiene todos los permisos de quien lo genera, y el dueño administra la organización: además de analizar, sirve para cambiar la configuración del proyecto o marcar hallazgos como falsos positivos, que son formas de saltear el gate. Se acepta porque llega solo a los dos pasos que lo usan, los PRs de forks no lo reciben, las acciones van fijadas por SHA y solo los dos integrantes, con escritura en el repo, pueden correr un workflow propio con los secrets. Se genera con vencimiento y se renueva antes de la fecha: vencido, el job falla en los PRs y en `main`. Si se filtra, se revoca en el momento (My Account > Access Tokens, Revoke) y se carga otro. El análisis sin secret, con OIDC, evitaría todo esto: es la mejora siguiente (ver "Alternativas consideradas").
+- **El código sale del runner.** El scanner manda a SonarQube Cloud el código que analiza. El repo es público, así que no expone nada nuevo.
+- **Merge commit.** SonarQube Cloud recomienda mergear sin merge commit, para que lo mergeado tenga fechas recientes en el blame. Usamos merge commit ([ADR 0002](0002-estrategia-de-ramas.md)), y con nuestras ramas no cambia nada: en un PR, el código nuevo son las líneas que cambia el PR, y en `main` las ramas duran uno o dos días, muy adentro de la ventana de 30.
+
 ### Publicación: solo desde main y solo después de los gates de seguridad y de imágenes
 
 Cada job corre en una máquina virtual distinta, así que las imágenes tienen que llegar de alguna forma al job que publica. Se eligió:
@@ -132,13 +161,15 @@ El tag de cada imagen publicada es el SHA completo del commit, y la etiqueta `or
 
 ### Versiones fijadas
 
-Todo lo que el pipeline ejecuta tiene versión fija:
+Todo lo que el pipeline ejecuta tiene versión fija, salvo las reglas de Semgrep y lo que SonarQube Cloud pone en cada análisis (ver abajo):
 
 | Qué | Versión | Cómo se fija |
 |---|---|---|
 | `actions/checkout` | v7.0.1 | SHA `3d3c42e5aac5ba805825da76410c181273ba90b1` |
 | `actions/upload-artifact` | v7.0.2 | SHA `cf430e030ddbb5b0abf93d22962f4752f3646cd9` |
 | `actions/download-artifact` | v8.0.2 | SHA `9000827ccba6bdab643e8b6fd33ac0654aef8333` |
+| `SonarSource/sonarqube-scan-action` | v8.5.1 | SHA `70bad232163b09d998ea0707ee80c0ec80798c16` |
+| SonarScanner CLI, para SonarQube Cloud | 8.5.0.16571 | La versión que fija la acción, que la baja de `binaries.sonarsource.com` y verifica su firma |
 | Gitleaks | `ghcr.io/gitleaks/gitleaks:v8.30.1` | digest `sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f` |
 | Semgrep | `semgrep/semgrep:1.186.0` | digest `sha256:6e1b04340e60e910fbb4ddbf3c857ab0918f064417ad5ac530014ccb3cf8c8f1` |
 | Trivy | `aquasec/trivy:0.76.2` | digest `sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb` |
@@ -149,9 +180,10 @@ Todo lo que el pipeline ejecuta tiene versión fija:
 | Python, para las pruebas de la Lambda de alertas | `python:3.13.18-slim-trixie` | digest `sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7`. Las dependencias, con versión y hash en `serverless/alertas/tests/requirements.txt` (`pip --require-hashes`) |
 | Runner | `ubuntu-24.04` | Versión explícita, no `ubuntu-latest` |
 
-- Las tres acciones son de GitHub (`actions/*`) y son las únicas: no hay acciones de terceros.
+- Hay cuatro acciones: las tres de GitHub (`actions/*`) y, desde el #20, la oficial de SonarSource para SonarQube Cloud, la única de terceros. Las cuatro van fijadas por SHA, con la versión en un comentario.
 - Las herramientas corren como contenedores con tag y digest. Un tag se puede mover; un digest, no.
 - Los contenedores corren con el usuario del runner (`--user`), así no dejan archivos de root en el workspace y git no rechaza el checkout por "dubious ownership". El código se monta de solo lectura.
+- Lo que no se fija: los packs de Semgrep, que se bajan del registry en cada corrida (recomendación 4 del [informe de análisis estático](../informes/analisis-estatico.md#recomendaciones)), y, en SonarQube Cloud, los analizadores de cada lenguaje, que el scanner baja de SonarQube Cloud en cada análisis, y las reglas de Sonar way, que actualiza SonarSource. La acción fija solo la versión del scanner. En los dos casos, el resultado puede cambiar sin cambios en el código (ver "Consecuencias").
 
 ### Otras decisiones del workflow
 
@@ -174,6 +206,7 @@ Todo lo que el pipeline ejecuta tiene versión fija:
 - **SonarQube Cloud como quality gate.**
   - A favor: mide además duplicación, complejidad y cobertura.
   - En contra: es un servicio externo con cuenta y token, y hoy no hay tests unitarios que den cobertura. El conteo de WARNING de Semgrep es un indicador más acotado, pero corre adentro del pipeline sin dependencias externas.
+  - Desde el #20 (2026-12-02) está, pero sumado a Semgrep y no en su lugar: ver [SonarQube Cloud](#sonarqube-cloud).
 - **Bloquear también las vulnerabilidades sin parche.**
   - A favor: más estricto.
   - En contra: el build queda rojo sin acción posible, y la salida práctica sería llenar `.trivyignore`, que es peor que reportarlas aparte.
@@ -205,6 +238,27 @@ Para Newman (2026-11-28, issue #19):
   - A favor: pasa también por el puerto publicado.
   - En contra: el contenedor ve toda la red del host, no solo el stack, y en Docker Desktop depende de la versión. El puerto publicado ya lo prueba la prueba de humo.
 
+Para SonarQube Cloud (2026-12-02, issue #20):
+
+- **Automatic Analysis, sin tocar el workflow.**
+  - A favor: no hace falta token ni job: SonarQube Cloud analiza solo cada push y cada PR, también los de forks.
+  - En contra: no importa cobertura, así que el gate nunca podría exigirla, y el análisis queda afuera del CI: no aparece en el resumen de la corrida ni sigue sus reglas. Además no convive con el análisis del CI: con los dos prendidos, el del CI falla.
+- **El scanner en un contenedor (`sonarsource/sonar-scanner-cli`), fijado por digest, como las demás herramientas.**
+  - A favor: sigue la convención del workflow, sin acciones de terceros.
+  - En contra: el scanner detecta el PR, su rama y su base con las variables de GitHub Actions y el archivo del evento, que habría que pasarle al contenedor a mano. La acción es la forma que documenta SonarSource, fija la versión del scanner y verifica su firma.
+- **Análisis sin secret, con OIDC (`SonarSource/sonarqube-auth-action`).**
+  - A favor: no hay token guardado, ni que renovar o revocar. En cada corrida, la acción cambia el token OIDC del job por uno de SonarQube Cloud que dura 30 minutos y solo sirve para analizar el proyecto atado al repo, en lugar de un token con todos los permisos del dueño. Según el blog de SonarSource del 2026-11-18, anda en todos los planes, también en Free.
+  - En contra: es muy nueva. La primera versión estable es del 2026-11-02 (v1.0.1), y la publicaron en el marketplace el 2026-11-16. Suma otra acción de terceros y el permiso `id-token: write`, se habilita para toda la organización (Administration > Organization settings > Analysis) y tampoco anda en PRs de forks. Sin la cuenta no la pudimos probar. Es la mejora siguiente: la acción antes del análisis, `id-token: write` en el job y, como ya no hay secret que mirar, la decisión de analizar solo con `SONARQUBE_ACTIVO`.
+- **Esperar el gate también en `main`.**
+  - A favor: el estado del gate en `main` se vería en el CI.
+  - En contra: los tres motivos de [SonarQube Cloud](#sonarqube-cloud): en `main` el gate mira 30 días y no el último cambio, el primer análisis falla sin gate calculado, y un rojo en `main` frena el CD.
+- **Exigir cobertura desde ahora.**
+  - A favor: es lo que pide Sonar way.
+  - En contra: sin reportes, cada PR con 20 líneas nuevas o más fallaría con 0 %. Primero van los reportes.
+- **Un tope propio de code smells nuevos, controlado por el job.**
+  - A favor: es lo que pide la letra, un máximo de code smells, y el #20, umbrales propios. El plan Free no deja cambiar el gate, pero el job puede leer, con el mismo token, las medidas del código nuevo del PR (`api/measures/component`, con `pullRequest`) y fallar si superan un tope versionado en el workflow, como `SEMGREP_MAX_WARNINGS`.
+  - En contra: Sonar way ya limita los code smells del código nuevo con la nota A, que pesa cada uno por lo que cuesta arreglarlo y crece con el tamaño del cambio. Un conteo trata igual un nombre mal puesto que un método de 200 líneas, y el mismo tope es flojo para un PR chico y estricto para uno grande. Además, el PR tendría dos veredictos, el de SonarQube Cloud y el del job, y sería más código con el token, que no se puede probar sin la cuenta. Se revisa con los primeros análisis reales: si la nota A deja pasar smells que no queremos, se suma el tope.
+
 ## Consecuencias
 
 ### A favor
@@ -217,7 +271,7 @@ Para Newman (2026-11-28, issue #19):
 ### En contra, o a tener en cuenta
 
 - **El CI impide el merge.** Sus checks son obligatorios en la protección de `main` (issue #16, ver el [ADR 0002](0002-estrategia-de-ramas.md)): con uno en rojo, GitHub no deja mergear el PR. El registry, además, queda protegido, porque `publicar` corre solo si pasaron los gates de seguridad y de imágenes.
-- **El pipeline puede ponerse rojo sin cambios en el código.** La base de Trivy se actualiza todos los días, y los packs de Semgrep se bajan del registry en cada corrida (no tienen versión fija). Para Trivy es lo buscado: una vulnerabilidad nueva con parche tiene que hacer fallar el gate. Para Semgrep, si una regla nueva rompe el gate, se ajusta con un PR.
+- **El pipeline puede ponerse rojo sin cambios en el código.** La base de Trivy se actualiza todos los días, y los packs de Semgrep se bajan del registry en cada corrida (no tienen versión fija). Para Trivy es lo buscado: una vulnerabilidad nueva con parche tiene que hacer fallar el gate. Para Semgrep, si una regla nueva rompe el gate, se ajusta con un PR. En SonarQube Cloud (desde el #20) tampoco se fijan los analizadores ni las reglas de Sonar way, pero como el gate mira solo el código nuevo, una regla nueva solo puede frenar un PR por las líneas que ese PR cambia.
 - **Para que los gates pasen hubo que actualizar dependencias.** Con el código de `5f19eae`, Trivy marcaba 75 vulnerabilidades CRITICAL y HIGH con parche en los `go.mod` de catalog y orders y en el `yarn.lock` de checkout, más las de la biblioteca estándar de Go 1.24 (que ya no recibe parches) y las de starlette y zlib en la imagen de carts. Se subió el builder a Go 1.27, se actualizaron los módulos de Go, el `yarn.lock` de checkout y FastAPI en carts, y carts aplica los parches de Debian en el build. El detalle, con antes y después, está en `docs/informes/seguridad.md`.
 - **carts ejecuta `apt-get upgrade` en el build.** Trae parches de Debian que la imagen base todavía no incluye. Hace que dos builds del mismo commit en días distintos puedan diferir, pero la imagen se construye una sola vez por commit y lo que se despliega es esa imagen, por SHA.
 - **Dependencias transitivas de Python.** Sin lockfile, Trivy `fs` solo ve las dependencias directas de `requirements.txt`. Las transitivas sí se escanean en la imagen de carts, donde quedan instaladas.
@@ -230,6 +284,11 @@ Para Newman (2026-11-28, issue #19):
 - **Newman baja de npm en cada corrida** (agregado con el #19): 148 paquetes, unos 15 s. Si el registry de npm no responde, el paso falla sin reporte aunque la aplicación ande, y hay que volver a correrlo.
 - **Se aceptan las 25 vulnerabilidades de las dependencias de Newman y las 6 del npm de la imagen de Node**, por lo que dice "Pruebas de integración (Newman)". Se revisan a más tardar el 2026-12-31, con cada versión nueva de Newman o de la imagen de Node, y antes si Newman pasa a leer datos que no son nuestros.
 - **Cada corrida de Newman deja un carrito y una orden.** En el CI no importa, porque el stack se baja con `-v`. Contra un ambiente de AWS se acumulan: orders no tiene cómo borrar órdenes. Las de prueba se reconocen por el mail `newman@example.com`.
+- **SonarQube Cloud es un servicio externo** (desde el #20). Si no responde, el job `calidad` falla. En un PR frena el merge hasta que se vuelve a correr. En `main` pone la corrida en rojo, y el CD no acepta ese SHA hasta que el job pase: se vuelve a correr solo ese job.
+- **El token vence, y tiene todos los permisos del dueño.** Es personal y se renueva antes de la fecha (README, "Activar SonarQube Cloud"). Vencido, el job falla en todos los PRs. Si se filtra, quien lo tenga puede cambiar la configuración del proyecto o marcar hallazgos: se revoca en el momento y se carga otro. El análisis sin secret lo resolvería (ver "Alternativas consideradas").
+- **Con SonarQube Cloud activado, un token que falta frena todo.** Si se borra el secret, el job falla en los PRs, salvo los de forks, y en `main`, y el CD no acepta esos SHA hasta que se cargue de nuevo. Es a propósito: el check obligatorio no pasa sin analizar.
+- **Los PRs de forks y los que no van a `main` no se analizan.** Pasan en verde, con un aviso. Hoy no hay PRs de forks, y lo que traen los otros se analiza en el PR que lo lleva a `main`.
+- **Las excepciones de SonarQube Cloud quedan en SonarQube Cloud.** Un falso positivo o un riesgo aceptado se marca en su interfaz, no en el repo, así que no queda en el historial de git. Por eso cada uno se explica en el PR (ver "Cómo se maneja una excepción").
 
 ## Cómo se maneja una excepción
 
@@ -253,6 +312,12 @@ CVE-AAAA-NNNNN exp:2027-01-31
 - Falso positivo: `nosemgrep: <id-de-la-regla>` en esa línea, con un comentario que explique por qué. Nunca un `nosemgrep` sin regla, que apaga todas.
 - Riesgo aceptado: un hallazgo real que responde a una decisión escrita en un ADR, con sus alternativas y la mejora prevista. Va con `nosemgrep: <id-de-la-regla>` en esa línea o en la anterior, más un comentario que nombre el ADR. Además se lista en la tabla de riesgos aceptados del [informe de análisis estático](../informes/analisis-estatico.md), con una fecha de revisión. Sin ADR no es un riesgo aceptado: se corrige o entra por el umbral. (Agregado el 2026-11-27, con el primer caso: el TLS sin verificar el certificado de admin, [ADR 0004](0004-tls-y-credenciales-hacia-los-datos.md).)
 - WARNING real que no se corrige ahora: entra en el umbral solo si el umbral ya lo cubre. **El umbral no se sube**; se baja cuando se corrigen hallazgos.
+
+**Hallazgo de SonarQube Cloud** (desde el #20):
+- Lo normal es corregirlo en el mismo PR: Sonar way mira solo el código nuevo, así que cada hallazgo es del propio PR.
+- Falso positivo: se marca en SonarQube Cloud como "False positive" (un issue) o "Safe" (un hotspot), con un comentario que explique por qué. Nunca un `NOSONAR` en el código: apaga todas las reglas de esa línea, como un `nosemgrep` sin regla.
+- Riesgo aceptado: "Accept" (un issue) o "Acknowledged" (un hotspot), solo con un ADR que lo respalde, como en Semgrep.
+- En los dos casos, la descripción del PR dice qué se marcó y por qué, y el revisor lo aprueba con el resto: así queda en el historial del repo, y no solo en SonarQube Cloud.
 
 ## Evidencia
 
@@ -318,3 +383,30 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/src:ro" -w /src aquasec/trivy:
 docker run --rm aquasec/trivy:0.76.2 image --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed \
   node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
 ```
+
+**SonarQube Cloud (#20)**, verificado el 2026-12-02, antes de crear la cuenta:
+
+- `actionlint` 1.7.12 no reporta errores en los dos workflows. Sobre una copia con dos errores a propósito en el job `calidad`, una variable sin comillas y el título del PR adentro de un `run`, marca los dos (SC2086 y "potentially untrusted") y sale con 1.
+- El paso "Decidir si se analiza", sacado de `ci.yml` tal cual y corrido con el mismo bash que GitHub (`bash --noprofile --norc -eo pipefail`):
+
+  | Caso | `SONARQUBE_ACTIVO` | `SONAR_TOKEN` | Resultado |
+  |---|---|---|---|
+  | PR desde una rama del repo hacia `main` | `false`, como hoy | vacío | No analiza: falta el secret, con el aviso |
+  | PR desde una rama del repo hacia `main` | `false` | un valor falso | Analiza y espera el gate |
+  | Push a `main` | `false` | vacío | No analiza, con el aviso |
+  | Push a `main` | `false` | un valor falso | Analiza sin esperar el gate |
+  | PR desde un fork, y desde un fork borrado | `false` | vacío | No analiza: viene de un fork |
+  | PR hacia otra rama, como el #52 | `false` | un valor falso | No analiza: el PR no va a `main` |
+  | PR hacia otra rama | `false` | vacío | No analiza: falta el secret |
+  | PR hacia `main`, push a `main` y PR hacia otra rama | `true` | vacío | Falla, con el `::error::` y el motivo en el resumen |
+  | PR desde un fork, y desde un fork borrado | `true` | vacío | No analiza: viene de un fork |
+  | PR hacia `main`, push a `main` y PR hacia otra rama | `true` | un valor falso | Igual que con `false` |
+
+  Con `false`, los ocho casos terminan en 0, y con `SONARQUBE_ACTIVO` vacío, también. Con `true`, los tres sin token que no vienen de un fork terminan en 1, con `detalle=falta SONAR_TOKEN`, y los otros cinco, en 0. En ningún caso el valor del token aparece en la salida, en `GITHUB_OUTPUT` ni en el resumen.
+- Los dos pasos que escriben el resultado, el del job y la fila de `resumen`, con cada combinación: pasó, falló, falló porque falta el token, no corrió, sin analizar y `main` sin esperar el gate. Con un `report-task.txt` de ejemplo, el resumen trae el link al análisis; sin el archivo, no lo pone.
+- `sonar-project.properties`, contra los archivos versionados y con las reglas de comodines de Sonar: los valores son ASCII y no hay claves repetidas. De los 93 archivos de `src/` y `serverless/alertas/src`, se excluyen 6 (los dos `package-lock.json`, los dos `go.sum`, el `yarn.lock` y el Yarn vendorizado de checkout) y quedan 87 como código: 33 de TypeScript, 15 de Go, 10 de Python, 6 Dockerfiles y configuración. Los 9 de `serverless/alertas/tests` van como pruebas, ninguno en los dos lados, y los 87 de código están en `sonar.coverage.exclusions`.
+- Semgrep 1.186.0, con las opciones del CI: 745 reglas sobre 187 archivos y 2 hallazgos, los mismos que ya tenía `main` (`yarn-missing-minimal-age-gate`, MEDIUM, y `aws-lambda-x-ray-tracing-not-active`, INFO). Pasa el gate.
+- Gitleaks 8.30.1 sobre el working tree, con `.gitleaks.toml` y `.gitleaksignore`: sin hallazgos. En una copia de `sonar-project.properties` con un token falso, la regla `sonar-api-token` lo marca: si alguien escribe el token en el archivo, el gate de secretos lo frena.
+- La parte de lectura del comando que suma el check obligatorio (README, "Activar SonarQube Cloud", paso 9) arma la lista con los seis checks de hoy más `Calidad (SonarQube Cloud)`, todos con `app_id` 15368, y `strict: false`.
+
+**Falta probarlo con la cuenta:** el análisis real, que las claves de `sonar-project.properties` sean las que propone SonarQube Cloud y que un PR que no pasa el gate quede bloqueado. Son los pasos 7 a 9 de "Activar SonarQube Cloud", en el README, y su evidencia va acá, con el PR del paso 10.

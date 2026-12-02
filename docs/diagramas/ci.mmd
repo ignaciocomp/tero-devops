@@ -12,6 +12,7 @@ flowchart TB
   subgraph paralelo["En paralelo"]
     infra["Terraform<br/>fmt, validate, test"]
     lambda["Lambda<br/>pytest"]
+    calidad["Calidad<br/>SonarQube Cloud"]
   end
 
   build["Build de las<br/>seis imágenes"]
@@ -24,7 +25,7 @@ flowchart TB
 
   pr --> frenan & paralelo
   secretos & sast & deps --> build --> trivy --> pruebas --> publicar --> resumen
-  infra & lambda --> resumen
+  infra & lambda & calidad --> resumen
   resumen --> proteccion
   proteccion -->|"checks en verde<br/>y 1 aprobación"| merge
 

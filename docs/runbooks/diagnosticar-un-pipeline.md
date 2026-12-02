@@ -15,7 +15,7 @@ CI, .github/workflows/ci.yml: en cada PR y en cada push a main
   secretos ──────┐
   sast ──────────┼──> imagenes ──> publicar (solo en push a main)
   dependencias ──┘
-  infra y lambda: en paralelo, sin depender de ningún otro job
+  infra, lambda y calidad: en paralelo, sin depender de ningún otro job
   resumen: siempre, al final
 
 CD, .github/workflows/cd.yml: a mano, desde main, con un SHA
@@ -24,7 +24,7 @@ CD, .github/workflows/cd.yml: a mano, desde main, con un SHA
                 pausar   destruir  destruir
 ```
 
-- **Seis jobs del CI son checks obligatorios de `main`:** `Secretos (Gitleaks)`, `SAST y calidad (Semgrep)`, `Dependencias (Trivy fs)`, `Terraform (fmt, validate y pruebas)`, `Lambda de alertas (pytest)` e `Imágenes (build, escaneo, prueba de humo y Newman)`. `Publicar en GHCR` y `Resumen` no lo son ([ADR 0002](../adr/0002-estrategia-de-ramas.md)).
+- **Seis jobs del CI son checks obligatorios de `main`:** `Secretos (Gitleaks)`, `SAST y calidad (Semgrep)`, `Dependencias (Trivy fs)`, `Terraform (fmt, validate y pruebas)`, `Lambda de alertas (pytest)` e `Imágenes (build, escaneo, prueba de humo y Newman)`. `Publicar en GHCR` y `Resumen` no lo son ([ADR 0002](../adr/0002-estrategia-de-ramas.md)). `Calidad (SonarQube Cloud)` se suma cuando el dueño active SonarQube Cloud (README, "Activar SonarQube Cloud").
 - **Un job que espera a otro no corre si ese falla.** Con un gate de seguridad en rojo, `imagenes` aparece como "no corrió". En el CD, si falla Dev, Test y Prod no corren.
 - **Las decisiones y los umbrales** están en el [ADR 0003](../adr/0003-ci-y-quality-gates.md) (CI) y en el [ADR 0007](../adr/0007-cd.md) (CD).
 
@@ -39,7 +39,7 @@ CD, .github/workflows/cd.yml: a mano, desde main, con un SHA
    ```
 
 2. **Leé el resumen** de la corrida (pestaña Summary):
-   - **CI:** al final, la tabla "Resumen de CI" dice el commit, qué disparó la corrida y cómo terminó cada gate: `pasó`, `**falló**`, `no corrió` o `cancelado`. Arriba, cada job deja su detalle: la tabla de Semgrep, la salida de Trivy, las fallas de Newman, los pasos de Terraform, las últimas líneas de pytest y las imágenes publicadas.
+   - **CI:** al final, la tabla "Resumen de CI" dice el commit, qué disparó la corrida y cómo terminó cada gate: `pasó`, `**falló**`, `no corrió` o `cancelado`. Arriba, cada job deja su detalle: la tabla de Semgrep, la salida de Trivy, las fallas de Newman, los pasos de Terraform, las últimas líneas de pytest, el resultado de SonarQube Cloud con su link y las imágenes publicadas.
    - **CD:** una sección por job. En la de cada ambiente: con qué imágenes y qué infra corrió, el SHA del último apply, la línea de cada plan, cuántas aserciones de Newman pasaron, el resultado y si hubo rollback. Después, la pausa de Dev, el destroy de Test y Prod y, si un apply se cortó, "Estado sin guardar".
    - **`cancelado`** es normal en un PR: un push nuevo cancela la corrida anterior. Mirá la más nueva. En `main` pasa si entra otro merge mientras uno espera detrás del que corre: el que esperaba se cancela (ADR 0003, como con el #58), ese commit queda sin el CI en verde y el CD no lo acepta. Se despliega un merge posterior.
 3. **Abrí el primer paso en rojo** del job en rojo. Los `::error::` del workflow y de los scripts dicen el motivo: aparecen como anotaciones en la página de la corrida y en el log. Lo que explica la causa suele estar justo arriba. Desde la terminal:
@@ -121,6 +121,20 @@ El resumen muestra las últimas cinco líneas de pytest, y el log, la salida com
 | Pruebas que fallan | Un cambio en `serverless/alertas` | Correrlas en local con el comando de "Las pruebas" del [README de la Lambda](../../serverless/alertas/README.md) |
 | `FAIL Required test coverage of 93.0% not reached`, con todas las pruebas en verde | La cobertura bajó del mínimo de `serverless/alertas/.coveragerc`: código nuevo sin pruebas, o una prueba que se sacó | Sumar pruebas para las líneas de la columna `Missing` del reporte. El mínimo es un trinquete: no se baja |
 | Falla `pip install`, antes de pytest | Una dependencia sin hash o con otro hash (`--require-hashes`), o sin wheel (`PIP_ONLY_BINARY`) | Corregir `serverless/alertas/tests/requirements.txt` |
+
+### Calidad (SonarQube Cloud)
+
+En un PR hacia `main`, falla si el código nuevo no pasa el quality gate de SonarQube Cloud, Sonar way. En un push a `main` no espera el gate: falla solo si el análisis no se pudo subir. Con SonarQube Cloud activado (`SONARQUBE_ACTIVO` en `true`, en el `env` del workflow), falla también si no le llega el token. El resumen dice qué pasó y trae el link al análisis, con cada condición y cada hallazgo. Los umbrales están en el [informe de análisis estático](../informes/analisis-estatico.md#sonarqube-cloud).
+
+| Lo que ves | Causa probable | Qué hacer |
+|---|---|---|
+| `QUALITY GATE STATUS: FAILED` en el log, y "**no pasó** el quality gate" en el resumen | El código nuevo del PR trae un bug, una vulnerabilidad, un hotspot sin revisar, más deuda técnica que la nota A o más de 3 % de duplicación | El link del resumen dice qué condición falló y dónde. Corregirlo en el PR. Un hotspot se revisa en SonarQube Cloud (Safe, Fixed o Acknowledged), y un falso positivo se marca ahí, siempre explicado en el PR (ADR 0003, "Cómo se maneja una excepción"). Después, volver a correr el job |
+| `You are running CI analysis while Automatic Analysis is enabled` | Automatic Analysis quedó prendido en el proyecto | Apagarlo (README, "Activar SonarQube Cloud", paso 3) y volver a correr el job |
+| `Project not found` o `Not authorized` | Las claves de `sonar-project.properties` no son las del proyecto, o el token venció o se borró | Comparar `sonar.organization` y `sonar.projectKey` con Information, en el proyecto. Si es el token, generar otro y cargarlo (README, "Activar SonarQube Cloud", paso 6) |
+| `SonarQube Cloud está activado (SONARQUBE_ACTIVO), pero el job no recibió el secret SONAR_TOKEN`, en "Decidir si se analiza" | Se borró o se renombró el secret, o el PR es de Dependabot, que no recibe los secrets de Actions | Cargarlo (README, "Activar SonarQube Cloud", paso 6) y volver a correr el job. Para Dependabot, cargarlo también en sus secrets: `gh secret set SONAR_TOKEN --app dependabot --repo ignaciocomp/tero-devops`, y renovar los dos juntos |
+| Falla sin llegar al gate, con un error de conexión, o después de esperarlo 5 minutos | SonarQube Cloud no respondió, o tardó en procesar el análisis | No es el código: volver a correr el job |
+| Falla en un push a `main` | Alguna de las de arriba, salvo el gate, que en `main` no se espera | La corrida queda en rojo, y el CD no acepta ese SHA. Resolver la causa y volver a correr solo ese job: `gh run rerun <id> --failed`, si fue el único en rojo. Volver a correr todo el CI publicaría las imágenes de nuevo |
+| En verde, con el aviso `SonarQube Cloud: no se analiza, porque ...` | Falta `SONAR_TOKEN`, el PR viene de un fork o no va a `main` | No es una falla: el motivo está en el resumen. Si dice que falta el token y SonarQube Cloud ya está activado, también falta `SONARQUBE_ACTIVO: "true"` en `ci.yml` (README, "Activar SonarQube Cloud", paso 10): cargar el token (paso 6) y sumar el cambio con un PR |
 
 ### Imágenes (build, escaneo, prueba de humo y Newman)
 
@@ -265,7 +279,7 @@ terraform plan "-var-file=envs/<ambiente>.tfvars" "-var=image_tag=<SHA de la cor
 
 ## Qué no hacer
 
-- **No aflojar un gate para que pase:** ni subir `SEMGREP_MAX_WARNINGS`, ni bajar el mínimo de cobertura de `serverless/alertas/.coveragerc`, ni un `nosemgrep` sin regla, ni una CVE sin parche en `.trivyignore`, ni el fingerprint de una credencial real sin rotarla antes (ADR 0003).
+- **No aflojar un gate para que pase:** ni subir `SEMGREP_MAX_WARNINGS`, ni bajar el mínimo de cobertura de `serverless/alertas/.coveragerc`, ni un `nosemgrep` sin regla, ni un `NOSONAR`, ni un hallazgo de SonarQube Cloud marcado sin explicarlo en el PR, ni `SONARQUBE_ACTIVO` de vuelta en `false` porque falta el token, ni una CVE sin parche en `.trivyignore`, ni el fingerprint de una credencial real sin rotarla antes (ADR 0003).
 - **No volver a correr el CI de un commit de `main` que ya publicó:** sube imágenes nuevas con el mismo tag (ADR 0007).
 - **No cancelar una corrida del CD en medio de un apply:** deja el lock tomado y el estado a medio subir (ADR 0007).
 - **No soltar un lock** sin comprobar que no hay otra corrida ni alguien aplicando a mano.
