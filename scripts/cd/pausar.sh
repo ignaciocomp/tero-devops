@@ -3,9 +3,10 @@
 # de 4,8: los ALB y Redis no se pueden parar (ADR 0007). Lo corre el CD al final, y también se
 # puede correr suelto al terminar una sesión, desde la raíz del repo. Las credenciales tienen que
 # estar exportadas en la terminal (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY y AWS_SESSION_TOKEN),
-# porque los contenedores no ven ~/.aws. En Git Bash, desde ~/.aws/credentials:
+# porque los contenedores no ven ~/.aws. En Git Bash, desde ~/.aws/credentials (el tr saca el \r
+# con el que el CLI de AWS termina cada línea en Windows, que si no queda dentro de cada valor):
 #
-#   eval "$(aws configure export-credentials --format env)"
+#   eval "$(aws configure export-credentials --format env | tr -d '\r')"
 #   bash scripts/cd/pausar.sh
 #
 # Deja infra/ inicializado contra el estado de Dev: un plan a mano de otro ambiente necesita antes

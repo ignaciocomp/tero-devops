@@ -54,7 +54,7 @@ defaults:
 
 env:
   # Las mismas versiones que .github/workflows/ci.yml: si cambian ahí, cambian acá. scripts/cd/
-  # lee de acá las de Terraform y el CLI de AWS cuando corre suelto.
+  # lee de acá las de Terraform, el CLI de AWS y Newman cuando corre suelto.
   TERRAFORM_IMAGE: hashicorp/terraform:1.16.6@sha256:bfffc1ded5fbf0a17beaaf22eb4793980abdb19d0761ff6a3a0efb2ab4d9b316
   NEWMAN_IMAGE: node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
   NEWMAN_VERSION: "6.2.3"
