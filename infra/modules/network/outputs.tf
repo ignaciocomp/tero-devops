@@ -23,3 +23,10 @@ output "app_assign_public_ip" {
   description = "Si las tareas necesitan IP pública para salir a internet (cuando no hay NAT)."
   value       = !var.enable_nat_gateway
 }
+
+# Sale de la ruta y no de la variable: así las pruebas de la raíz (tests/plan.tftest.hcl) ven si
+# las subredes privadas tienen salida, aunque el NAT se saque dentro del módulo.
+output "nat_gateway_ids" {
+  description = "NAT por el que salen a internet las subredes privadas (la ruta 0.0.0.0/0 de su tabla): uno con enable_nat_gateway, ninguno sin él."
+  value       = aws_route.private_nat[*].nat_gateway_id
+}

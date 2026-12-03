@@ -3,6 +3,7 @@
 - **Estado:** aceptada
 - **Fecha:** 2026-11-29
 - **Relacionada con:** el issue #32 (ADRs que faltan), el #17 (base de Terraform, PR #44), el [ADR 0004](0004-tls-y-credenciales-hacia-los-datos.md) (claves hacia los datos), el [ADR 0005](0005-learner-lab-e-infraestructura.md) (Learner Lab) y la observación 5 de la auditoría: "no se puede repetir un despliegue de la misma manera".
+- **Actualización (2026-12-02):** las pruebas miran también lo que planifican los módulos (#47). Ver "Pruebas sin AWS", y las pruebas por módulo en "Alternativas consideradas".
 
 ## Contexto
 
@@ -48,6 +49,8 @@ infra/
 
 `terraform test` arma el plan completo de cada ambiente con `mock_provider`. Comprueba las reglas de Prod, los dos caminos de IAM, las validaciones de las variables y las alarmas. Corre en el CI en cada PR (job `Terraform (fmt, validate y pruebas)`, [ADR 0003](0003-ci-y-quality-gates.md)).
 
+Las pruebas son de la raíz, pero miran también lo que planifica cada módulo: `network`, `data` y `ecs-service` exponen outputs para eso (Multi-AZ, el NAT, la espera y el redespliegue de los servicios, las versiones de las claves, los security groups de cada servicio y a quién aceptan la base y Redis). Así, una regresión dentro de un módulo también hace fallar la prueba del ambiente que la sufre (#47).
+
 ## Alternativas consideradas
 
 - **Workspaces de Terraform** (`terraform workspace`), con un solo backend. El ambiente queda guardado en `.terraform/`, no en el comando. Con nuestra forma pasa lo mismo con el backend, que también lo fija el `init` y queda en `.terraform/`, así que ninguna de las dos evita el error de aplicar contra el estado de otro ambiente. Con workspaces también se puede pasar un `.tfvars` por ambiente, y un diff mostraría las mismas diferencias. La diferencia real es dónde queda escrita la ruta del estado: acá, en el `.tfbackend` de cada ambiente, versionado; con workspaces, sale del nombre del workspace.
@@ -56,6 +59,7 @@ infra/
 - **DynamoDB para el lock.** Era lo habitual antes de `use_lockfile`. Es un recurso más para crear a mano y pagar, sin ventaja para nosotros.
 - **Estado local o en el repo.** Con applies desde una máquina y desde el CD, el estado tiene que estar en un lugar compartido y con lock. En el repo, además, quedaría a la vista de cualquiera.
 - **Claves con `random_password` normal o `manage_master_user_password`.** El primero guarda la clave en el estado. El segundo deja que RDS la rote cada 7 días sin que las tareas se enteren (ADR 0005).
+- **Pruebas por módulo** (un `tests/` en cada módulo), en lugar de outputs para las pruebas de la raíz (#47). Los módulos no se usan solos, y con las pruebas de la raíz cada regla se prueba con el `.tfvars` real de cada ambiente.
 
 ## Consecuencias
 

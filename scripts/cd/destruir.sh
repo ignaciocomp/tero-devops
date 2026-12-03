@@ -8,7 +8,9 @@
 # borrado de la base y del ALB, con un apply limitado a esos dos recursos: un apply completo
 # retomaría lo que haya quedado pendiente de un despliegue cortado y podría fallar antes del
 # destroy. El destroy corre igual aunque ese paso falle. RDS deja el snapshot final de Prod
-# (tero-prod-final-<sufijo>), que se borra a mano cuando ya no sirve.
+# (tero-prod-final-<sufijo>), que se borra a mano cuando ya no sirve. Si la base se reemplazó
+# desde que se creó Prod, ya hay uno con ese nombre y el destroy falla con DBSnapshotAlreadyExists:
+# antes hay que borrarlo ("Si el snapshot final ya existe", en el README de infra/).
 source "$(dirname "$0")/lib.sh"
 
 AMBIENTE="${1:-}"

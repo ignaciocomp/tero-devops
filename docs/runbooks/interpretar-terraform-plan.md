@@ -56,7 +56,7 @@ Es lo primero que se mira. Ese es el de desplegar otro SHA: las seis task defini
 
 1. **¿Es el ambiente correcto?** Los nombres tienen que decir `tero-<ambiente>`, pero eso solo no alcanza: los nombres salen del `.tfvars`, no del estado. Si el `init` quedó de otro ambiente, lo delatan los valores de antes, que son de ese otro ambiente, y reemplazos que no esperabas. Ante la duda, `init -reconfigure` con el backend correcto y `terraform output -raw cluster_name`.
 2. **¿Hay algo en `-` o `-/+` que no esperabas?** En especial:
-   - `module.data.aws_db_instance` o `aws_elasticache_replication_group`: reemplazarlos borra los datos y deja la clave del secreto desparejada (README de `infra/`, "Si la base o Redis quedan con otra clave que el secreto"). Frená.
+   - `module.data.aws_db_instance` o `aws_elasticache_replication_group`: reemplazarlos borra los datos y deja la clave del secreto desparejada (README de `infra/`, "Si la base o Redis quedan con otra clave que el secreto"). En Prod, además, la base vieja deja su snapshot final con el nombre que va a usar la nueva, y el destroy siguiente falla si no se borra antes (README de `infra/`, "Si el snapshot final ya existe"). Frená.
    - Un secreto (`aws_secretsmanager_secret`): con la ventana de recuperación en 0, se borra sin vuelta. Frená. No confundir con `aws_secretsmanager_secret_version`, que se reemplaza en cada rotación (ver la tabla de abajo).
    - El ALB o la VPC: cambian las URLs y se corta la tienda.
    - Las suscripciones por mail (`aws_sns_topic_subscription.email[...]`): si aparecen en `-` o en `+` sin que hayas tocado los mails, falta o cambió `alarmas.auto.tfvars`, o el secret `ALARM_EMAILS` del CD no tiene los mismos mails. Frená y conseguí el archivo.

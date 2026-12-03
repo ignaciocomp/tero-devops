@@ -40,4 +40,7 @@ COPY app ./app
 EXPOSE 8080
 USER 10001:10001
 # exec: uvicorn reemplaza al shell y queda como PID 1, así recibe SIGTERM y se apaga limpio.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port \"$PORT\""]
+# --timeout-keep-alive 65: el idle timeout de los ALB es de 60 s, y uvicorn cierra las conexiones
+# inactivas a los 5 s. Si el ALB reusa una conexión que uvicorn está cerrando, responde 502: por
+# eso uvicorn las mantiene 65 s, más que el ALB.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port \"$PORT\" --timeout-keep-alive 65"]

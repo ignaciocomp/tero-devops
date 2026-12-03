@@ -108,10 +108,13 @@ module "service" {
   service_connect_namespace_arn = try(aws_service_discovery_http_namespace.this[0].arn, null)
   subnet_ids                    = module.network.app_subnet_ids
   assign_public_ip              = module.network.app_assign_public_ip
+  # app para los seis, y cada llave (main.tf) solo para los servicios que usan la base, Redis o el
+  # ALB interno.
   security_group_ids = concat(
     [aws_security_group.app.id],
     contains(["catalog", "carts", "orders", "admin"], each.key) ? [aws_security_group.db_clients.id] : [],
     each.key == "checkout" ? [aws_security_group.redis_clients.id] : [],
+    contains(["ui", "checkout"], each.key) ? aws_security_group.internal_alb_clients[*].id : [],
   )
   execution_role_arn = local.execution_role_arn
   task_role_arn      = local.task_role_arn

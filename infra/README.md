@@ -28,7 +28,7 @@ Los diagramas de un ambiente (red, servicios y datos, y observabilidad) están e
 |---|---|---|
 | VPC con 2 subredes públicas y 2 privadas | `modules/network` | Una /16 distinta por ambiente. El security group por defecto queda sin reglas |
 | ALB público y target groups de ui y admin | `alb.tf` | Health check en `/health` |
-| ALB interno y target groups de catalog, carts, orders y checkout | `alb.tf` | Cómo se llaman los servicios entre ellos: en el lab no hay Service Connect |
+| ALB interno y target groups de catalog, carts, orders y checkout | `alb.tf` | Cómo se llaman los servicios entre ellos: en el lab no hay Service Connect. Acepta solo a ui y checkout, los únicos que llaman a otros servicios |
 | Cluster de ECS | `main.tf` | Container Insights por ambiente, apagado |
 | Los seis servicios | `services.tf` + `modules/ecs-service` | Las mismas variables de entorno que `docker-compose.yml`. Rollback automático, y el apply espera a que termine el despliegue |
 | PostgreSQL y Redis | `modules/data` | En subredes privadas. La base solo acepta a catalog, carts, orders y admin; Redis, solo a checkout |
@@ -51,7 +51,7 @@ Los diagramas de un ambiente (red, servicios y datos, y observabilidad) están e
 
 En Dev y Test no hay NAT, para ahorrar: cuesta unos 32 USD por mes cada uno. Las tareas tienen IP pública para bajar las imágenes de GHCR, pero solo aceptan el 8080 desde los dos ALB.
 
-`terraform test` comprueba las reglas de Prod: Multi-AZ, protección contra borrado de la base y del ALB, snapshot final, NAT con tareas sin IP pública, y dos tareas por servicio. Si alguien las afloja en `envs/prod.tfvars`, la prueba falla.
+`terraform test` comprueba las reglas de Prod: Multi-AZ, protección contra borrado de la base y del ALB, snapshot final, NAT con tareas sin IP pública, y dos tareas por servicio. Si alguien las afloja en `envs/prod.tfvars`, la prueba falla. Multi-AZ y el NAT los mira también en lo que planifican los módulos: si alguien los saca de `modules/data` o de `modules/network`, la prueba de Prod falla igual.
 
 ## Learner Lab
 
@@ -277,7 +277,39 @@ terraform destroy -var-file=envs/prod.tfvars -var="image_tag=$(terraform output 
 
 Un `destroy` de Prod sin apagar antes la protección falla en la base y en el ALB, pero borra lo demás, incluidos los tres secretos, sin recuperación. La base queda con una clave que el secreto nuevo no va a tener: al volver a aplicar, hay que subir `db_password_version` (y `redis_password_version`, si el replication group sigue).
 
-Queda un snapshot final de la base (`tero-prod-final-<sufijo>`), con un nombre distinto cada vez. Los secretos se borran en el momento (`secret_recovery_window_days = 0`), así que Prod se puede volver a crear enseguida. Los snapshots viejos se borran a mano cuando ya no sirven.
+Queda un snapshot final de la base, `tero-prod-final-<sufijo>`. Los secretos se borran en el momento (`secret_recovery_window_days = 0`), así que Prod se puede volver a crear enseguida. Los snapshots viejos se borran a mano cuando ya no sirven, con `aws rds delete-db-snapshot` (abajo).
+
+#### Si el snapshot final ya existe
+
+El sufijo (`random_id.final_snapshot`, en `modules/data`) se crea con el ambiente. Si Prod se destruye y se vuelve a crear, el snapshot siguiente lleva otro nombre. Pero si se reemplaza solo la base (el plan dice `must be replaced`), el sufijo sigue igual: la base vieja deja `tero-prod-final-<sufijo>`, y la nueva quiere dejar otro con el mismo nombre. RDS no lo acepta: el borrado siguiente de la base, sea el destroy o un segundo reemplazo, falla con `DBSnapshotAlreadyExists`. En Prod, el reemplazo solo llega a pasar con la protección contra borrado apagada: con ella, RDS no deja borrar la base vieja y el apply falla antes.
+
+Por eso, si la base de Prod se reemplazó desde que se creó el ambiente, antes del destroy (o de reemplazarla otra vez) hay que borrar el snapshot de la base vieja. Solo pasa en Prod: Dev y Test no dejan snapshot final. Desde `infra/`, con el estado de Prod:
+
+```bash
+# El nombre que va a usar el destroy
+terraform state show -no-color module.data.aws_db_instance.this | grep final_snapshot_identifier
+
+# Los snapshots finales de Prod que hay en la cuenta
+aws rds describe-db-snapshots --snapshot-type manual \
+  --query "DBSnapshots[?starts_with(DBSnapshotIdentifier, 'tero-prod-final-')].[DBSnapshotIdentifier,SnapshotCreateTime,Status]" \
+  --output table
+```
+
+Si ese nombre está en la lista, ese snapshot es el respaldo de la base vieja. Si todavía sirve, primero se copia con otro nombre:
+
+```bash
+aws rds copy-db-snapshot --source-db-snapshot-identifier tero-prod-final-<sufijo> --target-db-snapshot-identifier tero-prod-final-<sufijo>-copia
+aws rds wait db-snapshot-available --db-snapshot-identifier tero-prod-final-<sufijo>-copia
+```
+
+Después se borra, y se espera a que RDS termine de borrarlo:
+
+```bash
+aws rds delete-db-snapshot --db-snapshot-identifier tero-prod-final-<sufijo>
+aws rds wait db-snapshot-deleted --db-snapshot-identifier tero-prod-final-<sufijo>
+```
+
+Si el destroy ya falló con `DBSnapshotAlreadyExists`, la base sigue prendida, y cobrando. Se copia el snapshot si todavía sirve, se borra igual que arriba y se vuelve a correr el `terraform destroy` de Prod. El destroy que falló ya borró las salidas, así que `terraform output -raw image_tag` sale vacío: el SHA va a mano, y sirve cualquier SHA completo, porque el destroy no lo usa.
 
 ### 6. Pruebas sin AWS
 
@@ -293,14 +325,18 @@ El CI corre lo mismo en cada PR y en cada push a `main` (job `Terraform (fmt, va
 `terraform test` arma el plan completo de cada ambiente con providers simulados, sin credenciales ni costo. Además comprueba:
 
 - los seis servicios y sus grupos de logs;
+- que los seis esperan a que el despliegue termine (`wait_for_steady_state`) y se pueden redesplegar sin cambiar la imagen (`force_new_deployment`);
 - el ALB interno con sus cuatro listeners, o Service Connect;
-- las reglas de Prod;
+- las llaves de cada servicio: la base para catalog, carts, orders y admin, Redis para checkout, y el ALB interno para ui y checkout, y para nadie más;
+- las reglas de Prod, también en lo que planifican los módulos (Multi-AZ y el NAT);
 - los dos caminos de IAM, y que en el lab las tareas van sin rol;
-- que la versión de cada clave llega a su secreto;
+- que la versión de cada clave llega a su secreto y a RDS o ElastiCache, y redespliega los servicios que la usan;
 - que no se acepten un `image_tag` que no sea un SHA, un admin abierto a internet ni un mapa de servicios incompleto;
 - las alarmas: una de 5xx, que también ve la tienda caída (los 503 sin target), y una de memoria por servicio, con sus umbrales, y que sin datos no se disparen;
 - que cada mail de `alarm_emails` se suscriba al tópico de avisos, y que no se acepten mails inválidos ni umbrales fuera de rango;
 - la Lambda de alertas (`tests/alertas.tftest.hcl`): en el lab usa `LabRole`, y en cuenta propia, un rol con solo ocho acciones; escucha en el tópico de las alarmas, con el permiso solo desde ahí, y publica en el de avisos, así que no hay loop; si falla, el evento va a avisos (`on_failure`, un reintento y 15 minutos), y las dos alarmas de respaldo avisan directo a avisos; la función, con su grupo de logs, Python 3.13, fuera de la VPC y los seis grupos de los servicios; el interruptor `alertas_apagada`, y el dashboard con la Lambda.
+
+`plan.tftest.hcl` mira lo que planifican los módulos, y no solo las variables que reciben: `data`, `network` y `ecs-service` tienen outputs para eso. Así, si alguien saca Multi-AZ o el NAT de un módulo, el `force_new_deployment` de los servicios, o abre la base o Redis a otro security group, la prueba falla. Para comparar security groups les da IDs fijos con `override_during = plan`, porque en el plan no se conocen.
 
 `alertas.tftest.hcl` necesita que los ARN tengan valor ya en el plan, así que usa `override_during = plan` y valores fijos en los mocks. Arma el zip de verdad: si falta `serverless/alertas/src/alertas.py`, falla.
 

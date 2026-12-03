@@ -28,8 +28,11 @@ resource "aws_vpc_security_group_ingress_rule" "db" {
   description                  = "PostgreSQL desde ${each.key}"
 }
 
-# Un sufijo que cambia cada vez que se crea la base: así cada destroy deja su propio snapshot final,
-# y el segundo no choca con el del primero (DBSnapshotAlreadyExists).
+# El sufijo del snapshot final. Se crea con el ambiente: si se destruye y se vuelve a crear, el
+# snapshot siguiente lleva otro nombre y no choca con el anterior (DBSnapshotAlreadyExists). Si se
+# reemplaza solo la base, el sufijo sigue igual: la base vieja deja su snapshot con el nombre que
+# hereda la nueva, y antes del destroy siguiente hay que borrarlo (README de infra, "Apagar un
+# ambiente").
 resource "random_id" "final_snapshot" {
   count = var.db_final_snapshot ? 1 : 0
 

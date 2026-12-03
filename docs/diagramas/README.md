@@ -14,7 +14,7 @@ Fuente: [`arquitectura-red.mmd`](arquitectura-red.mmd).
 
 - **VPC y subredes:** dos zonas. En las públicas van el ALB público y el NAT Gateway (solo en Prod). En las privadas, el ALB interno, RDS y Redis.
 - **Entrada:** el ALB público atiende la tienda (ui, puerto 80) y admin (8081). Admin acepta solo los rangos de `admin_allowed_cidrs`, que hoy está vacío en los tres ambientes, así que no entra nadie hasta que se agregue uno.
-- **Servicios:** los seis corren en ECS Fargate, con la imagen de GHCR que indica el SHA. Se llaman entre ellos por el ALB interno, con un listener por servicio (catalog, carts, orders y checkout), porque en el Learner Lab Cloud Map está denegado (ADR 0005). En Dev y Test las tareas van en subredes públicas con IP pública; en Prod, en las privadas, y salen a internet por el NAT.
+- **Servicios:** los seis corren en ECS Fargate, con la imagen de GHCR que indica el SHA. Se llaman entre ellos por el ALB interno, con un listener por servicio (catalog, carts, orders y checkout), porque en el Learner Lab Cloud Map está denegado (ADR 0005). El ALB interno acepta solo a ui y checkout, los únicos que llaman a otros servicios: admin, catalog, carts y orders no llegan. En Dev y Test las tareas van en subredes públicas con IP pública; en Prod, en las privadas, y salen a internet por el NAT.
 - **Datos:** RDS PostgreSQL (con `orders`, `catalogdb` y `cartdb`) y ElastiCache Redis, los dos con TLS. Las claves salen de Secrets Manager al arrancar cada tarea (ADR 0004).
 - **Diferencias entre ambientes:** en Prod hay dos tareas por servicio (admin, una) y la base es Multi-AZ (README de `infra/`, "Diferencias entre ambientes").
 

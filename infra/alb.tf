@@ -41,6 +41,10 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_app" {
   description                  = "Hacia los servicios"
 }
 
+# idle_timeout queda en el valor por defecto, 60 s, en los dos ALB. ui, admin, checkout y carts
+# mantienen sus conexiones inactivas 65 s, más que el ALB, para que no responda 502 (#48). Si se
+# sube idle_timeout, hay que subir también esos valores.
+#
 # Sin access logs por ahora (riesgo aceptado del ADR 0005): piden un bucket S3 con su política.
 # Mientras, cada request queda en los logs JSON de ui y admin, y el ALB publica sus métricas (5xx,
 # latencia) en CloudWatch.
@@ -107,8 +111,10 @@ resource "aws_lb_listener" "admin" {
 # Cómo se llaman los servicios entre ellos en el Learner Lab, donde Service Connect no se puede
 # usar (Cloud Map está denegado). Un listener por cada servicio que llama otro, cada uno en su
 # puerto: ui llama a catalog, carts, orders y checkout, y checkout llama a orders. Las URL van en
-# RETAIL_UI_ENDPOINTS_* y RETAIL_CHECKOUT_ENDPOINTS_ORDERS, así que la aplicación no cambia.
-# Va en las subredes privadas y solo acepta conexiones de los servicios.
+# RETAIL_UI_ENDPOINTS_* y RETAIL_CHECKOUT_ENDPOINTS_ORDERS, así que la aplicación no cambia, salvo
+# el keep-alive de carts y checkout (ver idle_timeout en el ALB público). Va en las subredes
+# privadas y solo acepta a ui y checkout, los que tienen el security group internal_alb_clients
+# (main.tf). Hacia los servicios llega por el security group app, como el ALB público.
 
 locals {
   internal_ports = { catalog = 8080, carts = 8081, orders = 8082, checkout = 8083 }
@@ -122,6 +128,8 @@ locals {
   }
 }
 
+# La descripción dice "los servicios" y no "ui y checkout" porque cambiarla reemplaza el security
+# group, y AWS no deja borrarlo mientras el ALB lo use.
 resource "aws_security_group" "internal_alb" {
   count = var.service_connect ? 0 : 1
 
@@ -136,11 +144,18 @@ resource "aws_vpc_security_group_ingress_rule" "internal_alb" {
   for_each = local.internal_alb
 
   security_group_id            = aws_security_group.internal_alb[0].id
-  referenced_security_group_id = aws_security_group.app.id
+  referenced_security_group_id = aws_security_group.internal_alb_clients[0].id
   ip_protocol                  = "tcp"
   from_port                    = each.value
   to_port                      = each.value
-  description                  = "${each.key}, desde los servicios"
+  description                  = "${each.key}, desde ui y checkout"
+
+  # Las reglas pasan a la llave recién cuando ui y checkout ya corren con ella. Si no, en un
+  # ambiente prendido, las reglas cambian en segundos y el redespliegue tarda minutos: mientras
+  # tanto, las tareas viejas, que todavía no tienen la llave, no llegan al ALB interno, y la tienda
+  # no muestra el catálogo ni deja comprar. En un ambiente nuevo no traba, porque ningún /health
+  # llama a otro servicio: los seis llegan a estables antes de que existan las reglas.
+  depends_on = [module.service]
 }
 
 resource "aws_vpc_security_group_egress_rule" "internal_alb_to_app" {
