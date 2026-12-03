@@ -127,7 +127,7 @@ En Prod, el despliegue levanta tareas nuevas antes de bajar las viejas: con Dev 
 4. **Si es Dev**, pausarlo al terminar, desde la raíz del repo y con las credenciales exportadas en la terminal, porque los contenedores no ven `~/.aws` (README de `infra/`, "Qué queda prendido"):
 
    ```bash
-   eval "$(aws configure export-credentials --format env)"
+   eval "$(aws configure export-credentials --format env | tr -d '\r')"
    bash scripts/cd/pausar.sh
    ```
 
@@ -145,7 +145,7 @@ En Prod, el despliegue levanta tareas nuevas antes de bajar las viejas: con Dev 
 
 ## Cómo probarlo
 
-**Con el CD, probado en Dev el 2026-11-30** ([la corrida](https://github.com/ignaciocomp/tero-devops/actions/runs/46468389939)): el gate falló a propósito con `a9e93bb`, el CD volvió solo a `6fce202` y Newman pasó, 12 de 12 (ADR 0007, "Primeras corridas"). **A mano, pendiente:** todavía no se probó en Dev.
+**Con el CD, probado en Dev el 2026-11-30** ([la corrida](https://github.com/ignaciocomp/tero-devops/actions/runs/46468389939)): el gate falló a propósito con `a9e93bb`, el CD volvió solo a `6fce202` y Newman pasó, 12 de 12 (ADR 0007, "Primeras corridas"). **A mano, probado en Dev el 2026-12-02**, con `40be34c` desplegado y `d5e3f82`, el merge del #66, como versión anterior. El plan dio `Plan: 6 to add, 6 to change, 6 to destroy.`: las seis task definitions en `-/+`, los seis servicios en `~` y `~ image_tag` de `40be34c` a `d5e3f82`, y nada más. El apply tardó 2 minutos y medio, los seis servicios quedaron con la imagen de `d5e3f82` y Newman pasó 12 de 12. La vuelta a `40be34c`, con el mismo plan, tardó 3 minutos, y Newman volvió a pasar 12 de 12.
 
 En Dev, prendido y con dos SHAs publicados:
 

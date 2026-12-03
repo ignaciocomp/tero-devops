@@ -92,7 +92,7 @@ Según la estimación del ADR 0005, Dev y Test cuestan unos USD 4,8 por día cad
 **Pausarlo al terminar**, desde la raíz del repo, en Git Bash. Lee de `cd.yml` las imágenes de Terraform y del CLI de AWS. Las credenciales tienen que estar exportadas en la terminal, porque los contenedores no ven `~/.aws`:
 
 ```bash
-eval "$(aws configure export-credentials --format env)"   # las toma de ~/.aws/credentials
+eval "$(aws configure export-credentials --format env | tr -d '\r')"   # de ~/.aws/credentials, sin el \r que deja el CLI de AWS en Windows
 bash scripts/cd/pausar.sh
 ```
 
@@ -131,6 +131,8 @@ El lock lo hace S3 (`use_lockfile`), sin tabla de DynamoDB. El versionado guarda
 ### 2. Elegir el ambiente y planificar
 
 ```bash
+# El bucket del paso 1. Si ya existía, o en otra terminal, la variable se define igual:
+export TF_STATE_BUCKET="tero-tfstate-$(aws sts get-caller-identity --query Account --output text | tr -d '\r')"
 cd infra
 terraform init -reconfigure \
   -backend-config=backends/dev.s3.tfbackend \

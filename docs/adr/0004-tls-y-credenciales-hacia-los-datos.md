@@ -41,7 +41,7 @@ Cada servicio con base tiene su variable:
 | carts | `CART_POSTGRES_SSLMODE` | Parámetro `sslmode` de psycopg2 (libpq) |
 | admin | `DB_SSLMODE` | Opción `ssl` de `pg`: `disable` → `false`, `require` → `{ rejectUnauthorized: false }`, `verify-full` → `{ rejectUnauthorized: true }` |
 
-Los cuatro aceptan los mismos tres valores: `disable`, `require` y `verify-full`. Sin valor (o vacía), vale `require`. Con cualquier otro valor el servicio no arranca, y en catalog y orders falla antes de los reintentos de conexión. `prefer` y `allow` no se aceptan, aunque los drivers los entienden: si el servidor no ofrece TLS, o si alguien en el medio lo saca, caen a texto plano en silencio.
+Los cuatro aceptan los mismos tres valores: `disable`, `require` y `verify-full`. Sin valor (o vacía), vale `require`. Con cualquier otro valor el servicio no arranca (catalog y carts, cuando usan PostgreSQL, que es lo que usan en compose y en AWS), y en catalog y orders falla antes de los reintentos de conexión. `prefer` y `allow` no se aceptan, aunque los drivers los entienden: si el servidor no ofrece TLS, o si alguien en el medio lo saca, caen a texto plano en silencio.
 
 `require` es el valor por defecto porque cifra sin pedir nada más. Así, el Terraform se conecta a RDS sin variables nuevas.
 

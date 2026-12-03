@@ -37,6 +37,11 @@ if $PROBAR_ROLLBACK && [ "$AMBIENTE" != dev ]; then
   exit 2
 fi
 
+# Como las imágenes de lib.sh: si no vienen en el entorno, salen de cd.yml, así el script también
+# corre desde una terminal (README, "Desplegar Dev desde cero").
+NEWMAN_IMAGE="${NEWMAN_IMAGE:-$(_imagen_de_cd NEWMAN_IMAGE)}"
+NEWMAN_VERSION="${NEWMAN_VERSION:-$(_imagen_de_cd NEWMAN_VERSION | tr -d '"')}"
+NEWMAN_DEPS_BEFORE="${NEWMAN_DEPS_BEFORE:-$(_imagen_de_cd NEWMAN_DEPS_BEFORE | tr -d '"')}"
 : "${NEWMAN_IMAGE:?falta NEWMAN_IMAGE}"
 : "${NEWMAN_VERSION:?falta NEWMAN_VERSION}"
 : "${NEWMAN_DEPS_BEFORE:?falta NEWMAN_DEPS_BEFORE}"
@@ -187,12 +192,14 @@ esperar_tienda() {
 # La colección de Newman contra el ambiente: el mismo comando que el CI, sin --network y con la
 # ui_url (README de tests/newman, "Contra un ambiente de AWS"), y el mismo control: si no corre
 # ninguna aserción, falla. El contenedor no recibe las credenciales. $1: URL, $2: nombre del reporte.
+# MSYS_NO_PATHCONV=1, como en tf() y aws() de lib.sh: en Git Bash, sin eso, -w /etc/newman y
+# HOME=/tmp le llegan a docker como rutas de Windows.
 newman() {
   local url="$1" nombre="$2" total fallidas
   mkdir -p "$NEWMAN_DIR/json"
   echo "::group::Newman ($nombre)"
   local estado=0
-  docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  MSYS_NO_PATHCONV=1 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -e npm_config_before="$NEWMAN_DEPS_BEFORE" -e npm_config_ignore_scripts=true \
     -e npm_config_update_notifier=false \
     -v "$REPO_DIR/tests/newman:/etc/newman:ro" -v "$NEWMAN_DIR:/out" -w /etc/newman \

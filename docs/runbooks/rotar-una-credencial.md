@@ -46,6 +46,7 @@ Se sube en 1 la versión de la clave en `envs/<ambiente>.tfvars` y se aplica. EC
 | `redis_password_version` | `aws_secretsmanager_secret_version.redis` en `-/+`, el replication group en `~`, con `auth_token_wo_version` de N a N+1, y checkout en `~`, con `triggers` nuevo. `Plan: 1 to add, 2 to change, 1 to destroy.` |
 
 - **La clave no aparece:** se ve el número de versión.
+- **Arriba aparece además** `data.aws_iam_policy_document.alertas will be read during apply`, con `<=`: la política de la Lambda de alertas lee `module.service`, que espera a los tres secretos (`depends_on`), así que con cualquiera de las tres claves Terraform la lee recién en el apply. Se vio al rotar la de la base. No es un cambio ni cuenta en el resumen ([cómo interpretar un terraform plan](interpretar-terraform-plan.md)).
 - **Las task definitions no cambian.** Si aparecen, el `image_tag` no es el del último apply, o el `.tfvars` trae otro cambio.
 - **Con Dev pausado,** los seis servicios aparecen además con `desired_count` de 0 a lo del `.tfvars`, y el resumen cambia.
 - **Cualquier otra cosa, frená:** `main` trae otro cambio de infraestructura, o alguien cambió algo a mano ([cómo interpretar un terraform plan](interpretar-terraform-plan.md)).
@@ -169,6 +170,8 @@ Los comentarios `gitleaks:allow` en el código no cuentan (`--ignore-gitleaks-al
      --query 'services[].[serviceName, runningCount, desiredCount, deployments[0].rolloutState]' --output table
    ```
 
+   Justo después del apply, `rolloutState` puede seguir en `IN_PROGRESS` con las tareas ya corriendo: en la prueba del 2026-12-02 pasó a `COMPLETED` medio minuto después.
+
 3. **Newman pasa contra la tienda**, desde la raíz del repo ([README de `tests/newman`](../../tests/newman/README.md), "Contra un ambiente de AWS"). Recorre catalog, carts y orders, que usan la base, y checkout, que usa Redis. A admin no lo prueba: su panel está cerrado mientras `admin_allowed_cidrs` esté vacío. El paso 2 muestra que sus tareas nuevas arrancaron con el secreto nuevo, pero el 4 no ve sus errores de clave: admin se conecta a la base recién cuando alguien usa el panel, y su health check no la toca. Su clave de la base es el mismo campo de `tero-<ambiente>/db` que usan los otros tres, y esa la prueba Newman.
 4. **Ningún error de clave después del despliegue.** En CloudWatch → Logs Insights, con los grupos `/tero/<ambiente>/*`:
 
@@ -207,14 +210,18 @@ Para verificar no hace falta leer el valor del secreto: alcanza con que los serv
 
 ## Cómo probarlo
 
-**Pendiente, salvo Redis.** Lo que falta:
+**La base, probada en Dev el 2026-12-02**, con "A mano, con Terraform" y Dev recién creado con `40be34c`: `db_password_version` de 1 a 2. El plan coincidió con la tabla: `Plan: 1 to add, 5 to change, 1 to destroy.`, con `secret_string_wo_version = 1 -> 2 # forces replacement`, `password_wo_version = 1 -> 2` y `triggers` nuevo en catalog, carts, orders y admin, más la política de la Lambda en `<=`. El apply tardó 4 minutos. Al terminar, los cuatro servicios tenían su tarea, con `rolloutState` todavía en `IN_PROGRESS`, que pasó a `COMPLETED` medio minuto después. Newman pasó 12 de 12, Logs Insights no encontró errores de clave, ni durante el despliegue ni después, y la alarma de 5xx siguió en OK.
 
-- **La base, en Dev prendido:** `db_password_version` de 1 a 2, a mano, con los pasos de arriba. El plan tiene que dar `Plan: 1 to add, 5 to change, 1 to destroy.`, y después del apply, Newman pasa y Logs Insights no muestra errores de clave.
+**Gitleaks, probado el 2026-12-02** en una copia local del repo, con la imagen y las opciones del CI. `main` dio 0 hallazgos. Un commit con `POSTGRES_PASSWORD: algoreal123` en el compose dio 1, de la regla `tero-compose-env-literal-password`, con el valor tapado y el fingerprint `<commit>:docker-compose.yml:tero-compose-env-literal-password:19`. Sacar el valor en un commit nuevo lo dejó en 1, porque Gitleaks revisa todo el historial. Con el fingerprint en `.gitleaksignore`, en LF y con su comentario, volvió a 0.
+
+**Pendiente**, porque usan las credenciales y los secrets de Nacho:
+
 - **Las credenciales de la sesión:** el bucle de arriba, antes de la próxima corrida del CD.
 - **`CLAVE_ESTADO`:** cifrar un archivo cualquiera con el comando de `scripts/cd/guardar-estado.sh` y descifrarlo con el de su encabezado, con la clave del gestor.
-- **Gitleaks:** la detección se probó al armar el CI, en una copia del repo, con `POSTGRES_PASSWORD: algoreal123` en el compose (informe de seguridad). Falta el recorrido entero: en una copia local, un commit con un valor así, el fingerprint del log, la entrada en `.gitleaksignore` y Gitleaks en 0.
 
 **Redis, ya probado:** la primera corrida del CD en Dev (46466863506, 2026-11-30) rotó la clave, porque Dev se había creado con `redis_password_version` en 1 y el `.tfvars` dice 2. El plan mostró `secret_string_wo_version = 1 -> 2 # forces replacement` y `auth_token_wo_version = 1 -> 2`, junto con el dashboard, las alarmas y la Lambda (`Plan: 26 to add, 7 to change, 7 to destroy.`), y después Newman pasó 12 de 12, con checkout contra Redis.
+
+**La clave de admin** (`admin_secret_version`) no se rotó nunca, así que su fila de la tabla no se vio en un plan real. El mecanismo es el de la base, con un solo servicio, admin, y Newman no la prueba: se verifica con los pasos 1 y 2 de "Verificar".
 
 ## Guion para la defensa
 

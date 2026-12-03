@@ -68,12 +68,13 @@ Es lo primero que se mira. Ese es el de desplegar otro SHA: las seis task defini
 | Cambio | Qué tiene que mostrar el plan |
 |---|---|
 | Desplegar otro SHA (o volver a uno anterior) | Las seis `aws_ecs_task_definition` en `-/+` (revisión nueva con la imagen del SHA) y los seis `aws_ecs_service` en `~`. `Plan: 6 to add, 6 to change, 6 to destroy.` y `~ image_tag` en los outputs. Nada más |
-| Rotar una clave (`db_password_version`, `redis_password_version` o `admin_secret_version`) | La `aws_secretsmanager_secret_version` en `-/+`, con `# forces replacement` en `secret_string_wo_version`. La base o el replication group en `~` (`password_wo_version` o `auth_token_wo_version` de N a N+1; la clave no se ve). Los servicios que la usan en `~`, con `triggers` nuevo: así ECS los redespliega y leen la clave nueva. Rotar la de la base da `Plan: 1 to add, 5 to change, 1 to destroy.` |
+| Rotar una clave (`db_password_version`, `redis_password_version` o `admin_secret_version`) | La `aws_secretsmanager_secret_version` en `-/+`, con `# forces replacement` en `secret_string_wo_version`. La base o el replication group en `~` (`password_wo_version` o `auth_token_wo_version` de N a N+1; la clave no se ve). Los servicios que la usan en `~`, con `triggers` nuevo: así ECS los redespliega y leen la clave nueva. Rotar la de la base da `Plan: 1 to add, 5 to change, 1 to destroy.`. Con cualquiera de las tres, arriba aparece además `<= data.aws_iam_policy_document.alertas` (ver "A mano, en Dev", abajo) |
 | Cambiar `desired_count`, `cpu` o `memory` de un servicio | Ese servicio en `~`. Con `cpu` o `memory`, también su task definition en `-/+` |
 | Cambiar los mails de `alarmas.auto.tfvars` | Las suscripciones por mail en `+` o `-`, con los mails a la vista: son la clave de cada una |
 | Cambiar el código de la Lambda de alertas (desde el #56) | La función en `~`, con `source_code_hash` nuevo |
+| Cambiar `alarm_memory_percent`, como en "Cómo probarla" de la [alarma de memoria](alarma-memoria.md#cómo-probarla) | Las seis alarmas de memoria en `~`, con `threshold` y `alarm_description` nuevos, y el dashboard en `~`, porque el gráfico de memoria marca el umbral. `Plan: 0 to add, 7 to change, 0 to destroy.` |
 | Primer apply de un ambiente | Fase 1: todo en `+`, y nada en `-` ni en `-/+`. Fase 3: catalog y carts en `~`, con `desired_count` de 0 al del `.tfvars` (las fases están en el [README de `infra/`](../../infra/README.md#primer-apply-de-un-ambiente)) |
-| Apagar la protección de Prod (`deletion_protection=false`) | La base en `~`, con `deletion_protection` de `true` a `false`, y el ALB en `~`, con `enable_deletion_protection`. Nada más |
+| Apagar la protección de Prod (`deletion_protection=false`) | La base en `~`, con `deletion_protection` de `true` a `false`, y el ALB en `~`, con `enable_deletion_protection`. Sin `-target`, como en el README de `infra/`, arriba aparece además `data.aws_iam_policy_document.alertas` con `<=` (ver "A mano, en Dev", abajo). Nada más |
 
 Si el plan de un despliegue muestra más que eso, alguien cambió algo a mano en AWS (drift) o el código de `main` trae otro cambio de infraestructura: averiguá cuál antes de aplicar.
 
@@ -85,7 +86,9 @@ Si el plan de un despliegue muestra más que eso, alguien cambió algo a mano en
 
 ## Cómo probarlo
 
-**Visto con el CD, el 2026-11-30:** desplegar otro SHA en Dev dio `Plan: 6 to add, 6 to change, 6 to destroy.` (46468389939 y 46469940431). En 46469940431, en el primer apply de Test y de Prod, el plan de la fase 1 fue todo en `+` (`96 to add` y `100 to add`), y el de la fase 3 dejó catalog y carts en `~`, con `desired_count` de 0 a 1 en Test y de 0 a 2 en Prod (`Plan: 0 to add, 2 to change, 0 to destroy.`). Apagar la protección de Prod dejó la base y el ALB en `~`, con el mismo resumen. **Pendiente:** los pasos 1 y 3 de abajo, a mano.
+**Visto con el CD, el 2026-11-30:** desplegar otro SHA en Dev dio `Plan: 6 to add, 6 to change, 6 to destroy.` (46468389939 y 46469940431). En 46469940431, en el primer apply de Test y de Prod, el plan de la fase 1 fue todo en `+` (`96 to add` y `100 to add`), y el de la fase 3 dejó catalog y carts en `~`, con `desired_count` de 0 a 1 en Test y de 0 a 2 en Prod (`Plan: 0 to add, 2 to change, 0 to destroy.`). Apagar la protección de Prod dejó la base y el ALB en `~`, con el mismo resumen.
+
+**A mano, en Dev, el 2026-12-02**, recién creado con `40be34c`: el paso 1 dio `No changes.`, y el 3, `Plan: 0 to add, 1 to change, 0 to destroy.`, con la base en `~` y `instance_class = "db.t4g.micro" -> "db.t4g.small"`. Arriba aparece además `data.aws_iam_policy_document.alertas will be read during apply`, con `<=`: la política de la Lambda de alertas lee `module.service`, que espera a los tres secretos (`depends_on`), y los de la base y Redis dependen de `module.data`. Como la base tiene un cambio, Terraform la lee recién en el apply. Por lo mismo aparece al rotar cualquiera de las tres claves, o al apagar la protección de Prod sin `-target`. No cambia nada ni cuenta en el resumen. El paso 2 es el plan del rollback a mano, en "Cómo probarlo" de [Volver a una versión anterior](volver-a-una-version-anterior.md).
 
 En Dev, **prendido** (pausado, el plan trae además los `desired_count`):
 
