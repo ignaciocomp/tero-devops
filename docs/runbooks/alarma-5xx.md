@@ -72,12 +72,12 @@ En menos de un minuto tiene que llegar "[ALARM] tero-<ambiente> tienda: 5xx (sin
 ```bash
 aws ecs update-service --cluster tero-dev --service orders --desired-count 0
 URL="$(terraform output -raw ui_url)"
-# 30 requests por minuto durante 6 minutos: el ALB interno responde 503, y ui lo reenvía
+# Unos 25 requests por minuto durante 7 minutos (cada curl suma a los 2 s de espera): el ALB interno responde 503, y ui lo reenvía
 for i in $(seq 1 180); do curl -s -o /dev/null "$URL/api/orders"; sleep 2; done
 aws ecs update-service --cluster tero-dev --service orders --desired-count 1
 ```
 
-A los 3 o 4 minutos la alarma pasa a ALARM y llega el aviso, con el valor real (cerca del 100 %), la línea "orders: 0 de 0 tareas corriendo" (orders quedó con 0 deseadas) y las líneas de ui con `/api/orders -> 503`. Es el mejor caso para mostrar qué suma la Lambda. Unos minutos después de volver orders, pasa a OK y llega el segundo aviso.
+A los 5 o 6 minutos la alarma pasa a ALARM y llega el aviso, con el valor real (cerca del 100 %), la línea "orders: 0 de 0 tareas corriendo" (orders quedó con 0 deseadas) y las líneas de ui con `/api/orders -> 503`. Es el mejor caso para mostrar qué suma la Lambda. Unos minutos después de volver orders, pasa a OK y llega el segundo aviso.
 
 El segundo es la tienda entera caída: ui sin tareas. El ALB responde 503 sin target, que es justo lo que `RequestCount` no ve:
 
@@ -89,6 +89,8 @@ aws ecs update-service --cluster tero-dev --service ui --desired-count 1
 ```
 
 Tiene que pasar igual a ALARM. Después de volver ui, tarda un poco más en volver a OK: la tarea nueva tiene que arrancar y pasar los health checks.
+
+**Probado en Dev el 2026-12-02**, con `40be34c`, el primer caso. De los 180 requests, los primeros 9 dieron 200, mientras se apagaba la tarea de orders, y los otros 171, 503. La alarma pasó a ALARM 6 minutos después de bajar orders, y la Lambda mandó "[ALARM] tero-dev tienda: 100 % de requests con 5xx (umbral 5 %)" en 3 segundos, con `contexto_faltante` vacío: leyó ECS y los logs sin que el lab le negara nada. Con orders de vuelta, la alarma volvió a OK en 5 minutos, y llegó "[OK] tero-dev tienda: 0 % de requests con 5xx (umbral 5 %)". Los mails estaban sin confirmar: el aviso se vio en los logs de la Lambda, con su asunto y su `message_id`, y no en un buzón. El segundo caso, con ui en 0, no se probó.
 
 ## Al cerrar
 

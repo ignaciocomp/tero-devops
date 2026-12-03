@@ -64,7 +64,7 @@ aws cloudwatch set-alarm-state --alarm-name tero-<ambiente>-catalog-memoria \
 
 En menos de un minuto tiene que llegar "[ALARM] tero-<ambiente> catalog: memoria (sin valor, ver el motivo)". Sin valor porque `set-alarm-state` no trae datos: el motivo es el texto de `--state-reason`. Trae igual el SHA y el estado de catalog en ECS, las tareas detenidas ("Ninguna tarea detenida...", si no hubo), los errores de `/tero/<ambiente>/catalog` y los links. Después llega "[OK] tero-<ambiente> catalog: memoria al N % (umbral 85 %)", con el valor real. Es la demo del "Hecho cuando" del #29: la ejecución queda en los logs de la Lambda (`MSYS_NO_PATHCONV=1 aws logs tail /aws/lambda/tero-<ambiente>-alertas --since 10m --format short`, con `MSYS_NO_PATHCONV=1` para que Git Bash no convierta el nombre del grupo en una ruta de Windows), y la prueba del camino de respaldo está en el [runbook de la Lambda](alarma-lambda-alertas.md).
 
-**Con la métrica real, en Dev o Test.** Se baja el umbral por debajo de lo que usan los servicios. Todas las alarmas de memoria pasan a ALARM en 3 o 4 minutos, y vuelven a OK al aplicar de nuevo con el valor normal. Los mails salen de `alarmas.auto.tfvars` (ver el README de `infra/`), así que el apply no toca las suscripciones:
+**Con la métrica real, en Dev o Test.** Se baja el umbral por debajo de lo que usan los servicios. Todas las alarmas de memoria pasan a ALARM en menos de dos minutos, porque CloudWatch evalúa con el umbral nuevo los minutos que ya tiene, y vuelven a OK igual de rápido al aplicar de nuevo con el valor normal. Los mails salen de `alarmas.auto.tfvars` (ver el README de `infra/`), así que el apply no toca las suscripciones:
 
 ```bash
 terraform apply -var-file=envs/dev.tfvars -var="image_tag=<SHA desplegado>" -var="alarm_memory_percent=1"
@@ -72,7 +72,9 @@ terraform apply -var-file=envs/dev.tfvars -var="image_tag=<SHA desplegado>" -var
 terraform apply -var-file=envs/dev.tfvars -var="image_tag=<SHA desplegado>"
 ```
 
-Cada aviso trae el valor real de su servicio, por encima del 1 %, con el umbral de 1 %.
+Cada plan tiene que dar `Plan: 0 to add, 7 to change, 0 to destroy.` ([cómo interpretar un terraform plan](interpretar-terraform-plan.md)): las seis alarmas en `~`, con `threshold` y `alarm_description` nuevos, y el dashboard, porque el gráfico de memoria marca el umbral (`value = 85 -> 1`, y de vuelta). Cada aviso trae el valor real de su servicio, por encima del 1 %: los de ALARM, con el umbral de 1 %, y los de OK, que salen después del segundo apply, con el de 85 %.
+
+**Probado en Dev el 2026-12-02**, con `40be34c`: las seis alarmas pasaron a ALARM entre 30 segundos y 2 minutos después del primer apply, y a OK entre 18 segundos y 2 minutos después del segundo. La Lambda mandó los doce avisos, con el valor real y sin contexto faltante, por ejemplo "[ALARM] tero-dev carts: memoria al 9,2 % (umbral 1 %)" y "[OK] tero-dev carts: memoria al 9,2 % (umbral 85 %)". Los mails estaban sin confirmar: los avisos se vieron en los logs de la Lambda, no en un buzón.
 
 ## Al cerrar
 

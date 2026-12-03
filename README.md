@@ -15,7 +15,7 @@ Las seis observaciones preliminares del auditor, qué las resuelve y dónde est�
 | La base y Redis se publican en puertos del host | En compose no publican puertos, y ui y admin se publican solo en `127.0.0.1`. En AWS no tienen acceso público: solo les llegan los servicios que los usan, por security group, y con TLS | [#3](https://github.com/ignaciocomp/tero-devops/pull/3), [Red y puertos](#red-y-puertos), las 8 pruebas de red de la prueba de humo y el [ADR 0004](docs/adr/0004-tls-y-credenciales-hacia-los-datos.md) |
 | No hay pruebas automatizadas, ni análisis de código ni de dependencias | Cada PR pasa por Gitleaks, Semgrep, Trivy (dependencias e imágenes), la prueba de humo, Newman, `terraform test` y las pruebas de la Lambda. Seis de esos jobs son obligatorios para mergear | [ADR 0003](docs/adr/0003-ci-y-quality-gates.md), los informes de [calidad](docs/informes/calidad.md) y de [análisis estático](docs/informes/analisis-estatico.md) |
 | No se sabe qué versión corre ni se puede repetir un despliegue | Cada imagen lleva el SHA de su commit y se promueve igual de Dev a Prod. La infraestructura es Terraform, con un estado por ambiente. El CD despliega solo un SHA de `main` con el CI en verde, con Newman como gate entre ambientes y rollback al SHA anterior | [ADR 0007](docs/adr/0007-cd.md), con sus primeras corridas, [ADR 0008](docs/adr/0008-terraform-y-estado.md) y [Entrega continua](#entrega-continua-cd) |
-| Hay servicios que exponen métricas, pero nadie las recolecta ni las mira | CloudWatch junta las métricas de ECS, del ALB, de RDS y de ElastiCache, y los logs JSON de los seis servicios. Hay un dashboard, dos alarmas con su runbook y una Lambda que manda cada alarma con contexto. Los `/metrics` que exponen catalog, carts y orders siguen sin recolectarse: el ADR 0009 dice por qué | [ADR 0009](docs/adr/0009-observabilidad.md), [ADR 0006](docs/adr/0006-lambda-de-alertas.md) y los runbooks de [5xx](docs/runbooks/alarma-5xx.md) y de [memoria](docs/runbooks/alarma-memoria.md) |
+| Hay servicios que exponen métricas, pero nadie las recolecta ni las mira | CloudWatch junta las métricas de ECS, del ALB, de RDS y de ElastiCache, y los logs JSON de los seis servicios. Hay un dashboard, dos alarmas con su runbook y una Lambda que manda cada alarma con contexto. Los `/metrics` que exponen catalog, carts y orders siguen sin recolectarse: el ADR 0009 dice por qué | [ADR 0009](docs/adr/0009-observabilidad.md), [ADR 0006](docs/adr/0006-lambda-de-alertas.md), los runbooks de [5xx](docs/runbooks/alarma-5xx.md) y de [memoria](docs/runbooks/alarma-memoria.md), y el [informe de observabilidad](docs/informes/observabilidad.md), con las pruebas en Dev |
 
 ## Requisitos previos
 
@@ -93,7 +93,7 @@ services:
 El stack local se comporta como la nube, así lo que se prueba acá y en el CI es lo que va a pasar en AWS. Las decisiones y las alternativas están en el [ADR 0004](docs/adr/0004-tls-y-credenciales-hacia-los-datos.md).
 
 - **La base exige TLS**, como RDS con PostgreSQL 16 (`rds.force_ssl=1`). PostgreSQL arranca con `ssl=on` y el certificado de prueba (*snakeoil*) que trae la imagen, y [`pg_hba.conf`](pg_hba.conf) rechaza las conexiones por la red que no usan TLS.
-- **catalog, carts, orders y admin se conectan con TLS.** Cada uno tiene su variable de `sslmode` (ver [Variables de entorno](#variables-de-entorno)), que acepta `disable`, `require` (el valor por defecto) o `verify-full`. Con `require`, la conexión va cifrada, pero no se verifica el certificado del servidor. `verify-full` necesita el certificado de la CA de RDS en la imagen, que todavía no está: sin él, el servicio no se conecta. Con cualquier otro valor el servicio no arranca, incluidos `prefer` y `allow`, que pueden caer a texto plano.
+- **catalog, carts, orders y admin se conectan con TLS.** Cada uno tiene su variable de `sslmode` (ver [Variables de entorno](#variables-de-entorno)), que acepta `disable`, `require` (el valor por defecto) o `verify-full`. Con `require`, la conexión va cifrada, pero no se verifica el certificado del servidor. `verify-full` necesita el certificado de la CA de RDS en la imagen, que todavía no está: sin él, el servicio no se conecta. Con cualquier otro valor, incluidos `prefer` y `allow`, que pueden caer a texto plano, el servicio no arranca: orders y admin, siempre, y catalog y carts, cuando usan PostgreSQL.
 - **Redis pide contraseña** (`REDIS_PASSWORD`), como un ElastiCache con AUTH. checkout la recibe aparte de la URL, en `RETAIL_CHECKOUT_PERSISTENCE_REDIS_PASSWORD`. Con `rediss://` en la URL, checkout se conecta con TLS, que ElastiCache exige para usar AUTH. En local Redis no tiene TLS, así que ese camino recién se prueba en la nube. Si se cambia `REDIS_PASSWORD` en el `.env`, `docker compose up -d` recrea checkout pero no redis, que se queda con la clave vieja: hay que correr también `docker compose up -d --force-recreate redis`.
 - **Las contraseñas de la base pueden tener cualquier carácter**, también `$`. catalog y orders arman la conexión a PostgreSQL como URL, con el usuario y la contraseña escapados, y catalog lee la contraseña tal cual del entorno.
 - **Si la base se cae o se reinicia** (un mantenimiento o un failover de RDS), los servicios responden con error mientras tanto, pero no se caen, y cuando vuelve se reconectan solos. catalog y orders descartan las conexiones cortadas del pool. admin también, y responde 500 si una consulta falla. carts reabre su conexión y repite la operación una vez, con a lo sumo un intento de reconexión cada 2 s mientras la base no está. Cada servicio se identifica en la base con `application_name`, así en `pg_stat_activity` se ve de quién es cada conexión. En la nube la clave de la base no rota sola: se rota a mano, y Terraform redespliega los servicios que la usan (ver [Rotar una clave](infra/README.md#4-rotar-una-clave)).
@@ -242,6 +242,16 @@ El CD crea Dev si no existe. En orden:
 
 Si la corrida falla, Dev no se destruye: queda pausado, o prendido con `pausar_dev` desmarcado. Si lo que falló es la tarea de `psql`, la corrida siguiente no la repite, porque la base ya está en el estado: se corre a mano la fase 2 de [Primer apply de un ambiente](infra/README.md#primer-apply-de-un-ambiente), donde están también los pasos para hacerlo todo sin el CD. Si el CD pausó Dev, antes hay que arrancar la base, esperando a que termine de pararse: paso 5 de "Antes de empezar" del runbook [Volver a una versión anterior](docs/runbooks/volver-a-una-version-anterior.md#antes-de-empezar).
 
+**Sin el CD**, por ejemplo con los secrets de la sesión vencidos, el mismo script corre desde una terminal: Git Bash o Linux, desde la raíz del repo, con Docker, `jq` (en Windows, `winget install jqlang.jq`) y la sesión del lab de Nacho en `~/.aws/credentials`. Las versiones de Terraform, del CLI de AWS y de Newman salen de `cd.yml`:
+
+```bash
+eval "$(aws configure export-credentials --format env | tr -d '\r')"
+export ALARM_EMAILS='["nombre@dominio.com"]'   # los mismos mails de infra/alarmas.auto.tfvars
+bash scripts/cd/desplegar.sh dev <SHA completo>
+```
+
+Hace lo mismo que el job de Dev: las tres fases si Dev no existe, el apply y Newman. No hace lo del job "Verificar el SHA": el SHA tiene que ser de `main`, con el CI en verde y las seis imágenes en GHCR. La infra, los scripts y el código de la Lambda salen de la copia local, no de `main`: se corre desde `main` al día y sin cambios locales. No lo pausa al final: para eso, `bash scripts/cd/pausar.sh`. Así se recreó Dev el 2026-12-02, con `40be34c`: 20 minutos de punta a punta y Newman 12 de 12, porque los secrets de los environments eran de una sesión vencida.
+
 ## Infraestructura
 
 Los tres ambientes (Dev, Test y Prod) se definen con Terraform en [`infra/`](infra/README.md): ECS Fargate detrás de un ALB, RDS PostgreSQL, ElastiCache Redis y los secretos en Secrets Manager. Cada ambiente tiene su `.tfvars` y su estado en S3. Corren en el AWS Academy Learner Lab: la decisión y sus consecuencias están en el [ADR 0005](docs/adr/0005-learner-lab-e-infraestructura.md). Los diagramas de la arquitectura están en [docs/diagramas](docs/diagramas/README.md#arquitectura-en-aws).
@@ -380,7 +390,7 @@ En local, las contraseñas y el secreto JWT van en `.env` (ver `.env.example`), 
 | `RETAIL_CATALOG_PERSISTENCE_DB_NAME` | Nombre de la base | `catalogdb` | `catalogdb` | `catalogdb` |
 | `RETAIL_CATALOG_PERSISTENCE_USER` | Usuario de PostgreSQL. El default, `catalog_user`, no existe ni en compose ni en RDS | `catalog_user` | `retail_user` | `retail_user` |
 | `RETAIL_CATALOG_PERSISTENCE_PASSWORD` | Contraseña de ese usuario. catalog la lee tal cual, con cualquier carácter | *(obligatoria con `postgres`)* | `POSTGRES_PASSWORD` del `.env` | secreto `tero-<ambiente>/db`, campo `password` |
-| `RETAIL_CATALOG_PERSISTENCE_SSLMODE` | TLS hacia la base: `disable`, `require` o `verify-full`. Con otro valor, catalog no arranca | `require` | *(no se define)* | *(no se define)* |
+| `RETAIL_CATALOG_PERSISTENCE_SSLMODE` | TLS hacia la base: `disable`, `require` o `verify-full`. Con `postgres` y otro valor, catalog no arranca | `require` | *(no se define)* | *(no se define)* |
 
 ### Carts
 
@@ -392,7 +402,7 @@ En local, las contraseñas y el secreto JWT van en `.env` (ver `.env.example`), 
 | `CART_POSTGRES_DB` | Nombre de la base. carts no crea su tabla, `cart_items`: la crean `init-db.sql` en compose y el primer apply en AWS | `cartdb` | `cartdb` | `cartdb` |
 | `CART_POSTGRES_USER` | Usuario de PostgreSQL | `retail_user` | `retail_user` | `retail_user` |
 | `CART_POSTGRES_PASSWORD` | Contraseña de ese usuario | *(obligatoria con `postgres`)* | `POSTGRES_PASSWORD` del `.env` | secreto `tero-<ambiente>/db`, campo `password` |
-| `CART_POSTGRES_SSLMODE` | TLS hacia la base, con los mismos valores que en catalog. Con otro valor, carts no arranca | `require` | *(no se define)* | *(no se define)* |
+| `CART_POSTGRES_SSLMODE` | TLS hacia la base, con los mismos valores que en catalog. Con `postgres` y otro valor, carts no arranca | `require` | *(no se define)* | *(no se define)* |
 | `PORT` | Puerto en el que escucha | `8080` | `8080` | `8080` |
 
 ### Checkout
@@ -469,6 +479,8 @@ Las pone Terraform, en [`infra/alertas.tf`](infra/alertas.tf). Las seis son obli
 | `DASHBOARD_URL` | Link al dashboard que va en cada aviso | el de `terraform output dashboard_url` |
 | `RUNBOOKS_URL` | Link a los runbooks. Va en el aviso cuando la alarma no nombra el suyo | la carpeta `docs/runbooks` de este repo, en GitHub |
 
+Además lee dos que pone el runtime de Lambda, y que no se configuran: `AWS_REGION` (o, si falta, `AWS_DEFAULT_REGION`), para los links de la consola, y `AWS_LAMBDA_FUNCTION_NAME`, que el pie del aviso nombra junto con su grupo de logs. Sin ellas, usa `us-east-1` y `alertas`.
+
 ### Secretos de cada ambiente
 
 | Secreto | Local | AWS (Dev, Test y Prod) |
@@ -506,7 +518,7 @@ Lo demás que cambia entre Dev, Test y Prod, como el tamaño, el NAT, los backup
 
 - **Diagramas** de la arquitectura en AWS, del CI y del CD, y de las ramas: [`docs/diagramas/`](docs/diagramas/README.md), con la estrategia de ramas en [`ramas.md`](docs/diagramas/ramas.md) y cómo contribuir en [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - **Runbooks:** las alarmas de [5xx](docs/runbooks/alarma-5xx.md), de [memoria](docs/runbooks/alarma-memoria.md) y de la [Lambda de alertas](docs/runbooks/alarma-lambda-alertas.md), [volver a una versión anterior](docs/runbooks/volver-a-una-version-anterior.md), [interpretar un `terraform plan`](docs/runbooks/interpretar-terraform-plan.md), [rotar una credencial](docs/runbooks/rotar-una-credencial.md) y [diagnosticar un pipeline que falló](docs/runbooks/diagnosticar-un-pipeline.md).
-- **Informes** de [seguridad](docs/informes/seguridad.md), de [análisis estático](docs/informes/analisis-estatico.md) y de [calidad](docs/informes/calidad.md).
+- **Informes** de [seguridad](docs/informes/seguridad.md), de [análisis estático](docs/informes/analisis-estatico.md), de [calidad](docs/informes/calidad.md) y de [observabilidad](docs/informes/observabilidad.md).
 - **Gestión del proyecto:** el tablero y sus reglas, en [`docs/gestion/`](docs/gestion/README.md).
 - **[Lecciones aprendidas](docs/lecciones-aprendidas.md)** y la **[declaración de uso de IA](docs/uso-de-ia.md)**.
 
@@ -528,7 +540,7 @@ tero-devops/
 │   ├── adr/            # Decisiones de arquitectura (ADR)
 │   ├── diagramas/      # Arquitectura, CI, CD y ramas: fuentes en Mermaid y sus imágenes
 │   ├── gestion/        # El tablero del proyecto y sus reglas
-│   ├── informes/       # Informes de seguridad, de análisis estático y de calidad
+│   ├── informes/       # Informes de seguridad, de análisis estático, de calidad y de observabilidad
 │   ├── runbooks/       # Las alarmas, volver a una versión anterior, interpretar un plan,
 │   │                   # rotar una credencial y diagnosticar un pipeline
 │   ├── lecciones-aprendidas.md

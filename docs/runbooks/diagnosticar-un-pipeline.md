@@ -145,9 +145,9 @@ Corre solo en push a `main`, si pasaron los gates de seguridad y de imágenes. E
 | Lo que ves | Causa probable | Qué hacer |
 |---|---|---|
 | Falla `sha256sum -c`, o `tero-<servicio>: se cargó ... y se esperaba ...` | Los tar no son los que escaneó y probó `imagenes` | No publicar eso: volver a correr el CI de ese commit |
-| Falla el login o un `docker push` | GHCR | Volver a correr |
+| Falla el login o un `docker push`, por ejemplo con un `EOF` | GHCR, o un incidente de GitHub (githubstatus.com) | Volver a correr, salvo que ya se haya publicado un merge posterior (abajo) |
 
-Mientras ese SHA no se publique, el CD no lo acepta. Volver a correr el CI de un commit de `main` construye las seis imágenes de nuevo y las sube con el mismo tag y otro digest (ADR 0007), y mueve `:main`: hacelo solo si la publicación de ese SHA falló.
+Mientras ese SHA no se publique, el CD no lo acepta. Volver a correr el CI de un commit de `main` construye las seis imágenes de nuevo y las sube con el mismo tag y otro digest (ADR 0007), y mueve `:main`: hacelo solo si la publicación de ese SHA falló y no se publicó ningún merge posterior. Si ya se publicó uno, volver a correr deja `:main` en un commit anterior: no se vuelve a correr, y se despliega el posterior. Pasó el 2026-12-02 con cda3c31 (ver "Cómo probarlo").
 
 ### Un check obligatorio que no termina
 
@@ -276,12 +276,14 @@ terraform plan "-var-file=envs/<ambiente>.tfvars" "-var=image_tag=<SHA de la cor
 
 ## Cómo probarlo
 
-"Un gate se prueba haciéndolo fallar" ([lecciones aprendidas](../lecciones-aprendidas.md)). Ya se vieron fallar a propósito el gate de Newman del CI (la corrida roja del #52), una regla de Prod en `terraform test`, el formato de un `.tf` y el handler de la Lambda, y el gate de Newman del CD, con `probar_rollback` (46468389939). En esa corrida, el CD volvió Dev al SHA anterior y Newman pasó 12 de 12: es la fila "Rollback a `<sha>`: hecho, y Newman pasa." de "El rollback".
+"Un gate se prueba haciéndolo fallar" ([lecciones aprendidas](../lecciones-aprendidas.md)). Ya se vieron fallar a propósito el gate de Newman del CI (la corrida roja del #52), una regla de Prod en `terraform test`, el formato de un `.tf` y el handler de la Lambda, y el gate de Newman del CD, con `probar_rollback` (46468389939).
 
-**Pendiente: todavía no se ensayó** el diagnóstico con este runbook:
+**Ensayado el 2026-12-02**, con los "Primeros minutos" y fallas reales:
 
-- **CI:** un PR en borrador que rompe un gate por vez, por ejemplo el código que espera un request de Newman, como en el #52, o un `.tf` sin formato, y diagnosticarlo con los "Primeros minutos". Para Gitleaks, una copia local, como en el runbook [Rotar una credencial](rotar-una-credencial.md).
-- **CD:** ya corrió contra AWS el 2026-11-30: el despliegue en Dev (46466863506), la prueba del rollback (46468389939, en rojo a propósito) y la primera corrida completa (46469940431). En esa, Newman pasó 12 de 12 en Dev, Test y Prod, Dev quedó pausado, y Test y Prod se crearon de cero y se destruyeron al final. Falta leerlas con este runbook: el resumen, la línea del plan, Newman y el rollback.
+- **CI, una CVE nueva sin cambios en el código.** La noche del 1/12 quedaron en rojo el push a `main` del #67 (46784417213), el del #68 (46784428543) y el PR #69 (46787691150), sin tocar dependencias: `Dependencias (Trivy fs)` falló, e `Imágenes` y `Publicar en GHCR` no corrieron. `gh run view <id> --log-failed` muestra la tabla del gate: `cross-spawn │ CVE-2026-137199 │ CRITICAL │ fixed │ 7.0.6 │ 7.1.0, 6.0.7`. Es la primera fila de "Dependencias (Trivy fs)": volver a correr da lo mismo, y va un PR que sube la dependencia. Fue el #70, con cross-spawn 7.1.2 en `src/checkout/yarn.lock` ([informe de seguridad](../informes/seguridad.md)).
+- **CI, algo de afuera.** El push a `main` del #70 (cda3c31, 46940004104) pasó todos los gates y falló en "Publicar con tag = SHA del commit", con un `EOF` de `docker push`, durante un incidente de GitHub Actions. Es la fila "Falla el login o un `docker push`" de "Publicar en GHCR": volver a correr. Pero el merge siguiente (40be34c, 46948387233) ya estaba publicado, y volver a correr el de cda3c31 habría dejado `:main` en un commit anterior. No se volvió a correr, y Dev se desplegó con 40be34c. De ahí sale la salvedad de "Publicar en GHCR".
+- **CD, las tres corridas del 2026-11-30**, leídas con este runbook. Sin sesión en GitHub, la página de la corrida muestra solo las anotaciones; con sesión, también el resumen. Desde la terminal, `gh run view <id> --log` trae los planes y la tabla de Newman. En 46468389939, las anotaciones dicen la causa ("Prueba del rollback: ..." y "En dev falló el gate de Newman con a9e93bb...") y "Rollback de dev a 6fce202...". En el log, el plan del despliegue y el del rollback dan `Plan: 6 to add, 6 to change, 6 to destroy.`, y Newman falla las 12 aserciones contra la ruta que no existe y pasa 12 de 12 después del rollback: es la fila "Rollback a `<sha>`: hecho, y Newman pasa." de "El rollback". En 46469940431, Test muestra las fases del primer apply (`96 to add` en la fase 1 y `0 to add, 2 to change` en la 3), Newman pasa 12 de 12 en cada ambiente y, al final, Test y Prod se destruyen.
+- **Gitleaks**, en una copia local: el recorrido entero está en "Cómo probarlo" del runbook [Rotar una credencial](rotar-una-credencial.md).
 
 ## Guion para la defensa
 

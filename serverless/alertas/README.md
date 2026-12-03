@@ -114,11 +114,11 @@ Con el `apply` de `infra/`, como el resto del ambiente: no hay paso de build. Te
 
 - **El código va en LF** (`.gitattributes`), y el zip, con modo de archivo fijo: da el mismo hash en Windows y en Linux. Un `apply` desde otra máquina no redespliega la función si el código no cambió.
 - **El plan y el apply van en la misma máquina:** el apply de un plan guardado necesita el zip que armó el plan. Por eso el CD (#26) planea y aplica en el mismo job ([ADR 0007](../../docs/adr/0007-cd.md)).
-- **Cada mail tiene que confirmar su suscripción** al tópico de avisos: en Dev, una vez, y en Test y Prod, cada vez que el CD los crea. Hasta que alguien confirma, no llega ningún aviso.
+- **Cada mail tiene que confirmar su suscripción** al tópico de avisos: en Dev, cada vez que se crea de cero (como el 2026-12-02), y en Test y Prod, cada vez que el CD los crea. Hasta que alguien confirma, no llega ningún aviso.
 
 ## Antes del primer apply
 
-En el Learner Lab, la función corre con `LabRole`, y Terraform aplica con `voclabs`. El simulador de IAM probó lo básico (ver el ADR 0006), y esto es lo que faltaba simular. El primer apply en Dev, el 2026-11-30 (46466863506), anduvo sin que el lab negara nada, pero no usó el interruptor (`Put`/`DeleteFunctionConcurrency`) ni lo que lee la función con `LabRole`: para eso siguen sirviendo los pasos 1 y 3. Con una sesión del lab, en Git Bash:
+En el Learner Lab, la función corre con `LabRole`, y Terraform aplica con `voclabs`. El simulador de IAM probó lo básico (ver el ADR 0006), y esto es lo que faltaba simular. El primer apply en Dev, el 2026-11-30 (46466863506), anduvo sin que el lab negara nada, pero no usó el interruptor (`Put`/`DeleteFunctionConcurrency`) ni lo que lee la función con `LabRole`. Las dos cosas se probaron en Dev el 2026-12-02 (ADR 0006, "Evidencia"): estos pasos quedan para un lab o una cuenta nuevos. Con una sesión del lab, en Git Bash:
 
 ```bash
 export AWS_DEFAULT_REGION=us-east-1 MSYS_NO_PATHCONV=1

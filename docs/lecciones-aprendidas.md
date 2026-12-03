@@ -20,6 +20,8 @@ Lo que aprendimos armando Tero, con lo que pasó y lo que cambiamos. Cada punto 
 
 **Los logs en un formato común valen más que muchos logs.** Con seis servicios en tres lenguajes, buscar un error pedía una expresión por servicio. Con el mismo JSON en los seis (#42), una consulta de Logs Insights los cubre a todos.
 
+**Un runbook se prueba corriéndolo, no leyéndolo.** El 2/12 corrimos en Dev, de punta a punta, los runbooks de las alarmas, de la rotación de la clave y del rollback. Anduvieron todos, pero varios decían algo que no pasó así. Las alarmas de memoria tardaron menos de dos minutos y no tres o cuatro, porque CloudWatch evalúa con el umbral nuevo los minutos que ya tiene, y la de 5xx tardó seis, no tres o cuatro. El plan de bajar el umbral de memoria cambia también el dashboard, y el de la rotación trae una lectura en `<=` que la tabla no mostraba. Nada era grave, pero un plan que no coincide con el runbook es justo cuando el runbook dice que frenes. Ahora cada runbook cuenta qué pasó cuando se probó ([informe de observabilidad](informes/observabilidad.md)).
+
 ## CI/CD y GitHub
 
 **El nombre de un job es parte de la protección de la rama.** Cuando un PR cambió el nombre del job de imágenes (para sumar Newman), los PRs abiertos quedaron esperando un check que ya no existía con ese nombre. Volver a correr el CI no alcanzaba: hacía falta un push o mergear `main` en cada uno. Ahora, antes de renombrar un check obligatorio, se avisa y se ordena el merge (ADR 0002, checks obligatorios).
@@ -31,6 +33,8 @@ Lo que aprendimos armando Tero, con lo que pasó y lo que cambiamos. Cada punto 
 **Un gate se prueba haciéndolo fallar.** Varias veces probamos que un gate funcionaba rompiendo a propósito lo que mira: una aserción de Newman (#52), una regla de Prod en `terraform test`, el formato de un `.tf`, cambios en el handler de la Lambda. Un gate que nunca vimos fallar puede estar pasando por la razón equivocada.
 
 **Un gate puede frenar el pipeline por algo que ningún cambio trajo.** El ADR 0003 lo prevé, y pasó el 1/12. Dos PRs pasaron el gate a las 00:07, con una base de Trivy que todavía no tenía una vulnerabilidad crítica de `cross-spawn`, que checkout trae por `rimraf`. Cuando se mergearon, a las 22:05, el CI de `main` ya la vio: el gate falló y sus imágenes no se publicaron, que es lo que tenía que pasar. También quedó frenado un PR de documentación, y el arreglo fueron tres líneas del `yarn.lock`. Lo que faltó fue enterarse antes: el advisory estaba en la base de GitHub desde el 30/11 a las 23:58, pero nosotros solo mirábamos la de Trivy, y solo cuando corre el CI (informe de seguridad).
+
+**Volver a correr no siempre es inocuo.** El 2/12, un incidente de GitHub cortó la publicación del merge del #70 con un `EOF` de `docker push`. El runbook decía "volver a correr", pero para entonces el merge siguiente ya estaba publicado, y volver a correr el primero habría dejado `:main` en un commit anterior. No lo volvimos a correr: desplegamos el posterior, y el runbook [diagnosticar un pipeline](runbooks/diagnosticar-un-pipeline.md) ahora lo dice. Lo encontramos al ensayar el runbook con una falla real, no al escribirlo.
 
 **Las imágenes oficiales también se abandonan.** La imagen `postman/newman` quedó sobre Node 16, sin soporte, con decenas de vulnerabilidades. Newman corre con `npx` sobre la imagen de Node, con la versión y la fecha de las dependencias fijas (ADR 0003). Fijar por digest no alcanza si lo que se fija está muerto.
 
