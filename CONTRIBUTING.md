@@ -46,3 +46,4 @@ Las ramas son cortas: un bloque de trabajo, de uno a tres días.
 
 - Si el cambio toca la aplicación o compose: `bash scripts/smoke-test.sh` (ver el [README](README.md)).
 - Cuando el CI esté activo, que la ejecución del PR esté en verde.
+- Si SonarQube Cloud marca algo en el código nuevo, se corrige en el PR. Un falso positivo o un hotspot seguro se marca en SonarQube Cloud, nunca con un `NOSONAR`, y se explica en la descripción del PR ([ADR 0003](docs/adr/0003-ci-y-quality-gates.md#cómo-se-maneja-una-excepción)).

@@ -4,9 +4,9 @@
 #
 # Orden: secretos, sast y dependencias corren en paralelo. Si pasan los tres, imagenes construye,
 # escanea y prueba las imágenes. Solo en push a main, publicar sube a GHCR exactamente los tar
-# que imagenes escaneó y probó. infra prueba el Terraform y lambda, la Lambda de alertas
-# (serverless/alertas), los dos en paralelo con todo lo anterior. resumen junta el resultado de
-# cada gate.
+# que imagenes escaneó y probó. infra prueba el Terraform; lambda, la Lambda de alertas
+# (serverless/alertas), y calidad analiza el código con SonarQube Cloud: los tres en paralelo con
+# todo lo anterior. resumen junta el resultado de cada gate.
 name: CI
 
 on:
@@ -49,6 +49,11 @@ env:
   # Es la línea base del 2026-11-22: 1 hallazgo (yarn-missing-minimal-age-gate en
   # src/checkout/.yarnrc.yml, ver docs/informes/analisis-estatico.md). Solo se baja.
   SEMGREP_MAX_WARNINGS: "1"
+  # SonarQube Cloud (job calidad). En "false", sin el secret SONAR_TOKEN el job pasa sin analizar,
+  # con un aviso: así entró a main antes que la cuenta. Pasa a "true" con un PR cuando el dueño lo
+  # activa (README, Activar SonarQube Cloud, paso 10), y desde ahí, sin el token, el job falla.
+  # Como SEMGREP_MAX_WARNINGS, va acá y no en una variable del repositorio.
+  SONARQUBE_ACTIVO: "false"
   # Servicios con imagen propia. carts se construye desde src/cart (el resto, desde src/<servicio>)
   SERVICIOS: ui catalog carts checkout orders admin
   # Pruebas de la Lambda de alertas: el mismo Python que la imagen public.ecr.aws/lambda/python:3.13
@@ -291,6 +296,117 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$estado"
+
+  calidad:
+    name: Calidad (SonarQube Cloud)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Sin needs, y ni imagenes ni publicar lo esperan: frena el merge como check obligatorio, no
+    # la publicación (ver el ADR 0003). Tiene solo contents: read, el del workflow, y el único
+    # secreto es SONAR_TOKEN, en los dos pasos que lo usan.
+    outputs:
+      detalle: ${{ steps.decidir.outputs.detalle }}
+    steps:
+      - name: Decidir si se analiza
+        id: decidir
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          # Sin SONAR_TOKEN, o en un PR que el plan Free no analiza, el job pasa sin analizar y lo
+          # avisa. Con SONARQUBE_ACTIVO en "true", que falte el token es un error, salvo en un fork:
+          # el check obligatorio no puede quedar en verde sin analizar porque se borró el secret.
+          # En un PR espera el quality gate y falla si no pasa: eso es lo que frena el merge.
+          # En main solo sube el análisis, que es la base contra la que se comparan los PRs.
+          analizar=false
+          esperar=false
+          motivo=""
+          detalle=""
+          error=""
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+            motivo="el PR viene de un fork, y GitHub no les pasa los secrets"
+            detalle="sin analizar: PR desde un fork"
+          elif [ -z "$SONAR_TOKEN" ] && [ "$SONARQUBE_ACTIVO" = true ]; then
+            error="SonarQube Cloud está activado (SONARQUBE_ACTIVO), pero el job no recibió el secret SONAR_TOKEN: se borró, o el PR es de Dependabot, que no recibe los secrets de Actions"
+            detalle="falta SONAR_TOKEN"
+          elif [ -z "$SONAR_TOKEN" ]; then
+            motivo="falta el secret SONAR_TOKEN (README, Activar SonarQube Cloud)"
+            detalle="sin analizar: falta SONAR_TOKEN"
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$BASE_REF" != main ]; then
+            motivo="el PR no va a main, y el plan Free de SonarQube Cloud solo analiza los PRs hacia main"
+            detalle="sin analizar: el PR no va a main"
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            analizar=true
+            esperar=true
+          else
+            analizar=true
+            detalle="en main, sin esperar el gate"
+          fi
+          {
+            echo "analizar=$analizar"
+            echo "esperar=$esperar"
+            echo "detalle=$detalle"
+          } >> "$GITHUB_OUTPUT"
+          if [ -n "$error" ]; then
+            echo "::error::$error (runbook Diagnosticar un pipeline)."
+            {
+              echo "## Calidad (SonarQube Cloud)"
+              echo "**Falló:** $error."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [ "$analizar" = false ]; then
+            echo "::notice::SonarQube Cloud: no se analiza, porque $motivo."
+            {
+              echo "## Calidad (SonarQube Cloud)"
+              echo "No se analizó: $motivo."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.decidir.outputs.analizar == 'true' }}
+        with:
+          fetch-depth: 0 # con el historial y main: el código nuevo sale de git blame
+          persist-credentials: false
+
+      - name: Análisis y quality gate
+        id: analisis
+        if: ${{ steps.decidir.outputs.analizar == 'true' }}
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          # Qué se analiza está en sonar-project.properties. Con sonar.qualitygate.wait, el scanner
+          # espera el resultado del gate (hasta 300 s) y falla si no pasa: true en un PR, false en
+          # main.
+          args: >
+            -Dsonar.qualitygate.wait=${{ steps.decidir.outputs.esperar }}
+
+      - name: Resultado en el resumen
+        if: ${{ !cancelled() && steps.decidir.outputs.analizar == 'true' }}
+        env:
+          RESULTADO: ${{ steps.analisis.outcome }}
+          ESPERAR: ${{ steps.decidir.outputs.esperar }}
+        run: |
+          # El scanner deja en .scannerwork/report-task.txt el link al análisis
+          enlace="$(sed -n 's/^dashboardUrl=//p' .scannerwork/report-task.txt 2>/dev/null || true)"
+          {
+            echo "## Calidad (SonarQube Cloud)"
+            if [ "$RESULTADO" != success ] && [ "$ESPERAR" = true ]; then
+              echo "El código nuevo del PR **no pasó** el quality gate (Sonar way), o el análisis falló: ver el log del paso."
+            elif [ "$RESULTADO" != success ]; then
+              echo "El análisis de \`main\` **falló**: ver el log del paso."
+            elif [ "$ESPERAR" = true ]; then
+              echo "El código nuevo del PR pasó el quality gate (Sonar way)."
+            else
+              echo "Análisis de \`main\` subido, sin esperar el gate: es la base contra la que se comparan los PRs."
+            fi
+            if [ -n "$enlace" ]; then
+              echo
+              echo "Detalle en SonarQube Cloud: $enlace"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
   imagenes:
     name: Imágenes (build, escaneo, prueba de humo y Newman)
@@ -603,7 +719,7 @@ jobs:
 
   resumen:
     name: Resumen
-    needs: [secretos, sast, dependencias, infra, lambda, imagenes, publicar]
+    needs: [secretos, sast, dependencias, infra, lambda, calidad, imagenes, publicar]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -616,6 +732,8 @@ jobs:
           DEPENDENCIAS: ${{ needs.dependencias.result }}
           INFRA: ${{ needs.infra.result }}
           LAMBDA: ${{ needs.lambda.result }}
+          CALIDAD: ${{ needs.calidad.result }}
+          CALIDAD_DETALLE: ${{ needs.calidad.outputs.detalle }}
           IMAGENES: ${{ needs.imagenes.result }}
           PUBLICAR: ${{ needs.publicar.result }}
           PUBLICADAS: ${{ needs.publicar.outputs.publicadas }}
@@ -634,6 +752,9 @@ jobs:
           else
             publicacion="no corresponde (solo en push a main)"
           fi
+          # Si calidad no analizó, o analizó main sin esperar el gate, lo dice al lado del resultado
+          calidad="$(estado "$CALIDAD")"
+          if [ -n "$CALIDAD_DETALLE" ]; then calidad="$calidad ($CALIDAD_DETALLE)"; fi
           {
             echo "## Resumen de CI"
             echo "Commit: \`$GITHUB_SHA\` ($GITHUB_EVENT_NAME en \`$GITHUB_REF\`)"
@@ -642,6 +763,7 @@ jobs:
             echo "|---|---|"
             echo "| Secretos (Gitleaks, todo el historial) | $(estado "$SECRETOS") |"
             echo "| SAST y quality gate (Semgrep) | $(estado "$SAST") |"
+            echo "| Calidad (SonarQube Cloud) | $calidad |"
             echo "| Dependencias (Trivy fs) | $(estado "$DEPENDENCIAS") |"
             echo "| Terraform: fmt, validate y pruebas | $(estado "$INFRA") |"
             echo "| Lambda de alertas (pytest) | $(estado "$LAMBDA") |"

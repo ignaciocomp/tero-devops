@@ -13,7 +13,7 @@ Las seis observaciones preliminares del auditor, qué las resuelve y dónde est�
 | Las contraseñas de la base y del panel de administración están en archivos del repo | Salieron del código y se rotaron: siguen en el historial público (`56fd8cb`), como excepción de Gitleaks por fingerprint. En compose, los valores salen del `.env`, que no se versiona. En AWS, de Secrets Manager, con claves que no quedan en el estado de Terraform. Gitleaks revisa todo el historial en cada PR, con seis reglas propias | [#1](https://github.com/ignaciocomp/tero-devops/pull/1), [informe de seguridad](docs/informes/seguridad.md#secretos-gitleaks), [ADR 0004](docs/adr/0004-tls-y-credenciales-hacia-los-datos.md) y [ADR 0008](docs/adr/0008-terraform-y-estado.md) |
 | Las imágenes se construyen en un solo paso, sobre imágenes completas, y corren como root | Multi-stage, sobre imágenes mínimas (distroless en cinco servicios y `python:3.12-slim-trixie` en carts) y sin root. Trivy escanea cada imagen antes de publicarla | [#2](https://github.com/ignaciocomp/tero-devops/pull/2), [ADR 0001](docs/adr/0001-imagenes-de-contenedor.md) y [Integración continua](#integración-continua) |
 | La base y Redis se publican en puertos del host | En compose no publican puertos, y ui y admin se publican solo en `127.0.0.1`. En AWS no tienen acceso público: solo les llegan los servicios que los usan, por security group, y con TLS | [#3](https://github.com/ignaciocomp/tero-devops/pull/3), [Red y puertos](#red-y-puertos), las 8 pruebas de red de la prueba de humo y el [ADR 0004](docs/adr/0004-tls-y-credenciales-hacia-los-datos.md) |
-| No hay pruebas automatizadas, ni análisis de código ni de dependencias | Cada PR pasa por Gitleaks, Semgrep, Trivy (dependencias e imágenes), la prueba de humo, Newman, `terraform test` y las pruebas de la Lambda. Seis de esos jobs son obligatorios para mergear | [ADR 0003](docs/adr/0003-ci-y-quality-gates.md), los informes de [calidad](docs/informes/calidad.md) y de [análisis estático](docs/informes/analisis-estatico.md) |
+| No hay pruebas automatizadas, ni análisis de código ni de dependencias | Cada PR pasa por Gitleaks, Semgrep, Trivy (dependencias e imágenes), la prueba de humo, Newman, `terraform test` y las pruebas de la Lambda. Seis de esos jobs son obligatorios para mergear. SonarQube Cloud suma su quality gate sobre el código nuevo cuando el dueño lo active ([#20](https://github.com/ignaciocomp/tero-devops/issues/20)) | [ADR 0003](docs/adr/0003-ci-y-quality-gates.md), los informes de [calidad](docs/informes/calidad.md) y de [análisis estático](docs/informes/analisis-estatico.md) |
 | No se sabe qué versión corre ni se puede repetir un despliegue | Cada imagen lleva el SHA de su commit y se promueve igual de Dev a Prod. La infraestructura es Terraform, con un estado por ambiente. El CD despliega solo un SHA de `main` con el CI en verde, con Newman como gate entre ambientes y rollback al SHA anterior | [ADR 0007](docs/adr/0007-cd.md), con sus primeras corridas, [ADR 0008](docs/adr/0008-terraform-y-estado.md) y [Entrega continua](#entrega-continua-cd) |
 | Hay servicios que exponen métricas, pero nadie las recolecta ni las mira | CloudWatch junta las métricas de ECS, del ALB, de RDS y de ElastiCache, y los logs JSON de los seis servicios. Hay un dashboard, dos alarmas con su runbook y una Lambda que manda cada alarma con contexto. Los `/metrics` que exponen catalog, carts y orders siguen sin recolectarse: el ADR 0009 dice por qué | [ADR 0009](docs/adr/0009-observabilidad.md), [ADR 0006](docs/adr/0006-lambda-de-alertas.md) y los runbooks de [5xx](docs/runbooks/alarma-5xx.md) y de [memoria](docs/runbooks/alarma-memoria.md) |
 
@@ -173,6 +173,7 @@ Cada PR y cada push a `main` corren el workflow [`.github/workflows/ci.yml`](.gi
 |---|---|---|
 | Secretos | Gitleaks sobre todo el historial, con las reglas de `.gitleaks.toml` | encuentra un secreto que no esté en `.gitleaksignore` |
 | SAST y calidad | Semgrep, con los packs del registry y las reglas propias de `.semgrep/` | hay un hallazgo ERROR, CRITICAL o HIGH, o más WARNING/MEDIUM que el umbral |
+| Calidad (SonarQube Cloud) | SonarQube Cloud, con el quality gate Sonar way, sobre el código de los seis servicios y de la Lambda (`sonar-project.properties`). Corre en paralelo y no frena la publicación de las imágenes | en un PR hacia `main`, el código nuevo trae un bug, una vulnerabilidad, un hotspot sin revisar, más deuda técnica que la nota A o más de 3 % de duplicación |
 | Dependencias | Trivy sobre el repo | hay una vulnerabilidad CRITICAL o HIGH con parche disponible |
 | Lambda de alertas | pytest con botocore Stubber, sobre `serverless/alertas`, en un contenedor de Python fijado por digest, con la cobertura de líneas y ramas que mide pytest-cov. Corre en paralelo y no frena la publicación de las imágenes | falla alguna prueba, o la cobertura baja del mínimo de `serverless/alertas/.coveragerc` (93 %) |
 | Imágenes | Trivy sobre cada una de las seis imágenes, antes de publicarlas | lo mismo, para paquetes del sistema y de cada lenguaje |
@@ -180,9 +181,54 @@ Cada PR y cada push a `main` corren el workflow [`.github/workflows/ci.yml`](.gi
 | Pruebas de integración | Newman con la colección de `tests/newman`, contra el mismo stack | falla una aserción del flujo de compra, o no corre ninguna |
 | Terraform | `terraform fmt`, `validate` y `terraform test` sobre `infra/`, con providers simulados | un archivo sin formato, un error de configuración o una prueba de los tres ambientes que falla |
 
-Los gates del CI son checks obligatorios en la protección de `main` (issue #16): un PR con alguno en rojo no se puede mergear. Cuáles son, y por qué no se exige que la rama esté al día con `main`, está en el [ADR 0002](docs/adr/0002-estrategia-de-ramas.md).
+Los gates del CI son checks obligatorios en la protección de `main` (issue #16), salvo `Calidad (SonarQube Cloud)`, hasta que se active: un PR con alguno en rojo no se puede mergear. Cuáles son, y por qué no se exige que la rama esté al día con `main`, está en el [ADR 0002](docs/adr/0002-estrategia-de-ramas.md).
+
+SonarQube Cloud necesita una cuenta y el secret `SONAR_TOKEN`. Mientras no estén, el job `Calidad (SonarQube Cloud)` pasa sin analizar y lo avisa en la corrida: los pasos están en [Activar SonarQube Cloud](#activar-sonarqube-cloud). Cuando se activa, `SONARQUBE_ACTIVO` pasa a `true` en el `env` del workflow, y desde ahí, sin el token, el job falla. En un PR hacia `main` espera el quality gate y falla si no pasa. En un push a `main` solo sube el análisis, que es la base contra la que se comparan los PRs. No analiza los PRs de forks, que no reciben secrets, ni los que no van a `main`, que el plan Free no analiza: en los dos casos pasa, con un aviso. Los umbrales, y por qué, están en el [informe de análisis estático](docs/informes/analisis-estatico.md#sonarqube-cloud).
 
 Solo en un push a `main`, y si pasaron los gates de seguridad y de imágenes, las seis imágenes se publican en GHCR como `ghcr.io/ignaciocomp/tero-<servicio>:<SHA del commit>`. Así se sabe exactamente qué código corre cada imagen. El resultado de cada gate aparece en el resumen de la corrida, en la pestaña Actions. Los hallazgos, lo que se corrigió y las excepciones están en el [informe de seguridad](docs/informes/seguridad.md) y en el [informe de análisis estático](docs/informes/analisis-estatico.md).
+
+### Activar SonarQube Cloud
+
+Lo hace el dueño del repo, una sola vez, en este orden, después de que el job `Calidad (SonarQube Cloud)` esté en `main`. Las decisiones están en el [ADR 0003](docs/adr/0003-ci-y-quality-gates.md#sonarqube-cloud).
+
+1. **La cuenta y la organización.** Entrar a [SonarQube Cloud](https://sonarcloud.io) con GitHub, y crear la organización importando la cuenta: **+** > **Create new organization** > GitHub. GitHub pide instalar la app de SonarQube Cloud: en la cuenta `ignaciocomp`, con acceso solo a `tero-devops`. El plan es Free, el de los repos públicos. Abajo de todo se ve la clave de la organización: tiene que ser `ignaciocomp`, la de `sonar.organization` en `sonar-project.properties`.
+2. **Importar el repo.** **+** > **Analyze new project**, y elegir `tero-devops`. En el proyecto, Information muestra su clave: tiene que ser `ignaciocomp_tero-devops`, la de `sonar.projectKey`. Si SonarQube Cloud propone otras claves, se cambian en `sonar-project.properties` con un PR.
+3. **Apagar Automatic Analysis.** En el proyecto, Administration > Analysis Method. Al importarlo, SonarQube Cloud puede hacer un primer análisis solo: no molesta. Con Automatic Analysis prendido, el análisis del CI falla.
+4. **El código nuevo.** Administration > New Code > **Number of days**, 30. El proyecto no declara versiones (`sonar.projectVersion`), así que "Previous version" no le sirve. Solo cambia lo que se ve de `main`: en un PR, el código nuevo es lo que cambia el PR.
+5. **El quality gate.** Queda Sonar way, el que viene asignado: el plan Free no permite crear quality gates propios (solo Team y Enterprise), así que no hay nada que crear. Alcanza con ver que el proyecto use Sonar way. Sus umbrales están en el [informe de análisis estático](docs/informes/analisis-estatico.md#sonarqube-cloud).
+6. **El token.** En SonarQube Cloud, My Account > Access Tokens > Generate Token, con vencimiento (por ejemplo, 90 días). Se copia en el momento, porque después no se vuelve a ver, y se carga sin escribirlo en el comando: `gh secret set` lo pide por la terminal.
+
+   ```bash
+   gh secret set SONAR_TOKEN --repo ignaciocomp/tero-devops
+   ```
+
+   Anotar cuándo vence: antes de esa fecha se genera otro y se carga igual. Vencido, el job falla en todos los PRs. El token tiene todos los permisos de la cuenta del dueño: si se filtra, se revoca en el momento (My Account > Access Tokens, Revoke) y se carga otro ([ADR 0003](docs/adr/0003-ci-y-quality-gates.md#sonarqube-cloud), "El token es personal").
+7. **Correr el CI.** Volver a correr solo el job de SonarQube Cloud de la última corrida de `main`, para que `main` tenga su primer análisis. Vuelve a correr también `Resumen`, que depende de él, pero no `Publicar en GHCR`: las imágenes no se publican de nuevo.
+
+   ```bash
+   corrida="$(gh run list --repo ignaciocomp/tero-devops --workflow ci.yml --branch main --event push --limit 1 --json databaseId --jq '.[0].databaseId')"
+   job="$(gh run view "$corrida" --repo ignaciocomp/tero-devops --json jobs --jq '.jobs[] | select(.name == "Calidad (SonarQube Cloud)") | .databaseId')"
+   gh run rerun --job "$job" --repo ignaciocomp/tero-devops
+   ```
+
+   En el resumen de la corrida tiene que decir "Análisis de `main` subido", con el link al proyecto. Si `job` queda vacío, esa corrida es de antes de este cambio: alcanza con el próximo push a `main`. Si el job falla, la corrida queda en rojo y el CD no acepta ese SHA hasta que el job pase (runbook [Diagnosticar un pipeline](docs/runbooks/diagnosticar-un-pipeline.md#calidad-sonarqube-cloud)). Si hay que desplegar ese SHA, mejor no volver a correrlo y esperar al próximo push a `main`.
+8. **Ver que frena.** En un PR hacia `main`, el job tiene que decir que el código nuevo pasó el quality gate, y SonarQube Cloud muestra el resultado en el PR. Para ver que frena, un PR de prueba que no se mergea, como el #52 con Newman, pero hacia `main`, porque el plan Free no analiza los otros: por ejemplo, con una copia de `src/checkout/src/checkout/checkout.service.ts` con otro nombre. El código nuevo queda duplicado entero, y el job tiene que quedar en rojo. El PR queda abierto hasta el paso 10.
+9. **Recién entonces, sumarlo a los checks obligatorios** de `main`, con los seis de hoy. La primera parte lee los checks y arma la lista con el nuevo, y la segunda la guarda. `app_id` 15368 es GitHub Actions, como en los otros seis.
+
+   ```bash
+   gh api repos/ignaciocomp/tero-devops/branches/main/protection/required_status_checks \
+     --jq '{strict, checks: ([.checks[] | select(.context != "Calidad (SonarQube Cloud)")] + [{context: "Calidad (SonarQube Cloud)", app_id: 15368}])}' \
+     | gh api -X PATCH repos/ignaciocomp/tero-devops/branches/main/protection/required_status_checks --input -
+   ```
+
+   Se comprueba con el comando de la evidencia del [ADR 0002](docs/adr/0002-estrategia-de-ramas.md#evidencia). Los PRs abiertos que salieron de `main` antes de este cambio no tienen el job, así que quedan esperando el check hasta que mergeen `main` (runbook [Diagnosticar un pipeline](docs/runbooks/diagnosticar-un-pipeline.md), "Un check obligatorio que no termina").
+10. **Cerrar el #20, con un PR, el mismo día.** Desde el paso 9, la protección exige siete checks, y la documentación dice seis. El PR lleva:
+    - `SONARQUBE_ACTIVO: "true"` en el `env` de `.github/workflows/ci.yml`: desde ahí, sin el token, el job falla en lugar de pasar sin analizar.
+    - Siete checks obligatorios en lugar de seis, con `Calidad (SonarQube Cloud)`: en este README (la tabla de la auditoría, y "Integración continua", que deja de decir "salvo"), en el ADR 0002 (una actualización nueva, "Controles automáticos" y "Consecuencias"), en el runbook [Diagnosticar un pipeline](docs/runbooks/diagnosticar-un-pipeline.md), en el [informe de calidad](docs/informes/calidad.md) y en [docs/diagramas](docs/diagramas/README.md).
+    - En el ADR 0003, la evidencia en lugar de "Falta probarlo con la cuenta": el link al primer análisis de `main`, la corrida en rojo del PR de prueba del paso 8, la salida del `gh api` del paso 9 y la de `gh pr checks <PR de prueba> --required --repo ignaciocomp/tero-devops`, que tiene que mostrar `Calidad (SonarQube Cloud)` como obligatorio y en rojo. Es el "Hecho cuando" del #20: un PR que no cumple los umbrales queda bloqueado. Después, el PR de prueba se cierra sin mergear.
+    - `Closes #20` en la descripción.
+
+Para que el resto del equipo pueda revisar hotspots y marcar falsos positivos, el dueño lo suma a la organización de SonarQube Cloud. Cada integrante necesita su propia cuenta, y el plan Free admite hasta 5.
 
 ## Entrega continua (CD)
 
@@ -524,6 +570,7 @@ tero-devops/
 ├── docker-compose.yml
 ├── init-db.sql
 ├── pg_hba.conf         # Acceso a PostgreSQL en compose: por la red, solo con TLS
+├── sonar-project.properties  # Qué analiza SonarQube Cloud (job calidad del CI)
 ├── docs/
 │   ├── adr/            # Decisiones de arquitectura (ADR)
 │   ├── diagramas/      # Arquitectura, CI, CD y ramas: fuentes en Mermaid y sus imágenes

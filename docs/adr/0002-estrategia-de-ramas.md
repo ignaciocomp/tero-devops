@@ -4,6 +4,7 @@
 - **Fecha:** 2026-11-22
 - **Actualización (2026-11-28):** los checks del CI pasan a ser obligatorios en la protección de `main` (issue #16).
 - **Actualización (2026-11-28):** `Terraform (fmt, validate y pruebas)` (del #55) y `Lambda de alertas (pytest)` (issue #29) se suman a los checks obligatorios. La protección los exige desde que entra a `main` el PR de la Lambda: antes, el de la Lambda frenaría a los PRs que no lo tienen.
+- **Actualización (2026-12-02):** `Calidad (SonarQube Cloud)` (issue #20) se suma a los checks obligatorios cuando el dueño active SonarQube Cloud, con el comando del README, en "Activar SonarQube Cloud". Antes pasa sin analizar, así que como obligatorio no frenaría nada.
 - **Relacionada con:** el requisito de control de versiones de la entrega (estrategia de ramas justificada, PRs con revisión entre integrantes y ramas protegidas) y la observación 5 de la auditoría: "no hay forma de saber qué versión se está ejecutando ni de repetir un despliegue de la misma manera dos veces".
 
 ## Contexto
@@ -26,7 +27,7 @@ Usamos **GitHub Flow**: una sola rama de larga vida, `main`, que siempre se pued
 | Merge commit | Se fusiona con "Create a merge commit": en `main` queda un commit "Merge pull request #N" por PR, con la historia de la rama. Así se ve qué entró en cada PR y se puede revertir un PR entero. |
 | Versiones por SHA | Cada commit de `main` genera imágenes con su SHA como tag, y esa misma imagen se promueve entre ambientes. No hay ramas de release. |
 | Arreglos urgentes | Igual que cualquier cambio: rama `fix/...` desde `main`, PR revisado y merge. Si se rompe producción, primero se vuelve atrás sin merge (ver la sección siguiente). |
-| Controles automáticos | Seis jobs del CI son checks obligatorios de la protección de `main` (issue #16): `Secretos (Gitleaks)`, `SAST y calidad (Semgrep)`, `Dependencias (Trivy fs)`, `Terraform (fmt, validate y pruebas)`, `Lambda de alertas (pytest)` e `Imágenes (build, escaneo, prueba de humo y Newman)`. Con uno en rojo, o sin terminar, GitHub no deja mergear. `Publicar en GHCR` y `Resumen` no son obligatorios: el primero corre solo en `main`, y el segundo informa, pero no falla. No exigimos que la rama esté al día con `main` (ver "Consecuencias"). |
+| Controles automáticos | Seis jobs del CI son checks obligatorios de la protección de `main` (issue #16): `Secretos (Gitleaks)`, `SAST y calidad (Semgrep)`, `Dependencias (Trivy fs)`, `Terraform (fmt, validate y pruebas)`, `Lambda de alertas (pytest)` e `Imágenes (build, escaneo, prueba de humo y Newman)`. Con uno en rojo, o sin terminar, GitHub no deja mergear. `Publicar en GHCR` y `Resumen` no son obligatorios: el primero corre solo en `main`, y el segundo informa, pero no falla. `Calidad (SonarQube Cloud)` se vuelve obligatorio cuando el dueño active SonarQube Cloud (README, "Activar SonarQube Cloud"). No exigimos que la rama esté al día con `main` (ver "Consecuencias"). |
 
 ### Si se rompe producción y la otra persona no está
 
