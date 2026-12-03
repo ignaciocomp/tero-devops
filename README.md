@@ -554,6 +554,7 @@ Lo demás que cambia entre Dev, Test y Prod, como el tamaño, el NAT, los backup
 - **Runbooks:** las alarmas de [5xx](docs/runbooks/alarma-5xx.md), de [memoria](docs/runbooks/alarma-memoria.md) y de la [Lambda de alertas](docs/runbooks/alarma-lambda-alertas.md), [volver a una versión anterior](docs/runbooks/volver-a-una-version-anterior.md), [interpretar un `terraform plan`](docs/runbooks/interpretar-terraform-plan.md), [rotar una credencial](docs/runbooks/rotar-una-credencial.md) y [diagnosticar un pipeline que falló](docs/runbooks/diagnosticar-un-pipeline.md).
 - **Informes** de [seguridad](docs/informes/seguridad.md), de [análisis estático](docs/informes/analisis-estatico.md) y de [calidad](docs/informes/calidad.md).
 - **Gestión del proyecto:** el tablero y sus reglas, en [`docs/gestion/`](docs/gestion/README.md).
+- **La entrega:** cómo se arma el zip y qué contiene, en [`scripts/entrega/`](scripts/entrega/README.md).
 - **[Lecciones aprendidas](docs/lecciones-aprendidas.md)** y la **[declaración de uso de IA](docs/uso-de-ia.md)**.
 
 ## Estructura del repositorio
@@ -589,6 +590,8 @@ tero-devops/
 │   └── alertas/        # Lambda de alertas: el handler y sus pruebas (ver serverless/alertas/README.md)
 ├── scripts/
 │   ├── cd/             # Pasos del CD: desplegar, destruir Test y Prod, pausar Dev
+│   ├── entrega/        # El zip de la entrega: el repo, los documentos en PDF y las capturas
+│   ├── historial-tablero.sh # La evolución del tablero, desde el historial de GitHub (ver docs/gestion)
 │   └── smoke-test.sh   # Prueba de humo del stack
 ├── tests/
 │   └── newman/         # Pruebas de integración: la colección de Postman que corre Newman

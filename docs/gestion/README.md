@@ -2,7 +2,7 @@
 
 - **Tablero:** [Tero - Obligatorio DevOps](https://github.com/users/ignaciocomp/projects/2), un GitHub Project con dos vistas: Tablero (las columnas) y Tabla (cada issue con su columna, responsable y etiquetas).
 - **Visibilidad:** privado al 2026-12-01. Lo ven los dos integrantes; para cualquier otra persona, el link da 404. Por eso la evidencia es lo que queda en el repo: las [capturas](#capturas) y la [evolución](#evolución-del-tablero) de este documento.
-- **Referencias:** los #N son issues y PRs de este repo. Dentro de un archivo, GitHub no los convierte en links: se abren en `https://github.com/ignaciocomp/tero-devops/issues/N`, que lleva al PR cuando el número es de un PR.
+- **Referencias:** los #N son issues y PRs de este repo. En el repo, GitHub no los convierte en links (en el PDF de la entrega, sí): se abren en `https://github.com/ignaciocomp/tero-devops/issues/N`, que lleva al PR cuando el número es de un PR.
 - **Datos al:** 2026-12-01 22:06, hora de Uruguay. Se regeneran con [`scripts/historial-tablero.sh`](../../scripts/historial-tablero.sh), como se explica en [de dónde salen los datos](#de-dónde-salen-los-datos).
 
 ## Cómo trabajamos
@@ -52,7 +52,7 @@ Kanban no fija iteraciones, así que el plan son unos pocos hitos con fecha. Las
 | Mitad | 29 o 30/11 | La captura de mitad ([#25](https://github.com/ignaciocomp/tero-devops/issues/25)) |
 | Todo en el mínimo | 2/12 | Cada área de la letra con lo mínimo hecho. El puntaje se reparte por área: conviene cubrirlas todas antes de profundizar en una |
 | Congelamiento | 5/12, 20:00 | Lo que no esté mergeado en `main` a esa hora no entra en la entrega |
-| Zip | 6/12 | La captura de cierre ([#38](https://github.com/ignaciocomp/tero-devops/issues/38)) y el zip ([#39](https://github.com/ignaciocomp/tero-devops/issues/39)) |
+| Zip | 6/12 | La captura de cierre ([#38](https://github.com/ignaciocomp/tero-devops/issues/38)) y el zip ([#39](https://github.com/ignaciocomp/tero-devops/issues/39)), que arma [`scripts/entrega/armar-zip.sh`](../../scripts/entrega/README.md) |
 | Entrega | 7/12, antes de las 21:00 | La subida a Gestión ([#40](https://github.com/ignaciocomp/tero-devops/issues/40)). Apuntamos a subirla antes de las 18:00, por si algo falla |
 
 El Project no tiene campos de fecha ni de iteración, y el repo no usa milestones: con dos personas y cinco hitos, alcanza con esta tabla y con lo que dice cada issue.
@@ -75,7 +75,7 @@ Cómo se saca cada una. Las saca Nacho, que es el responsable del #8, el #25 y e
 3. Sacá otra de la vista Tabla. Es la vista que muestra cada tarea con su columna, su responsable y su área, que es lo otro que pide la letra, así que va siempre. Las filas que no entran siguen con scroll: la lista completa, con la columna, el responsable y las etiquetas de cada issue, es la primera sección que imprime el script. Va como `tablero-AAAA-MM-DD-tabla.png`.
 4. Si podés, sacalas en pantalla completa: el reloj de la barra de tareas deja la fecha en la imagen.
 5. Completá la fila: fecha, archivos y qué cambió desde la anterior (la primera captura, desde el estado reconstruido del 22/11). Después sumá ese momento a la [tabla de la evolución](#lo-que-registraba-el-tablero-y-lo-que-estaba-cerrado) con los conteos del paso 1, sumá su fecha y hora al comando para [regenerarlo todo](#de-dónde-salen-los-datos) y actualizá "Datos al".
-6. Pegá las dos capturas en el PDF de la entrega: el #38 lo pide.
+6. Las capturas van también en el PDF de la entrega, como pide el #38, y no hace falta pegarlas: el PDF de este documento suma al final, en un anexo, las imágenes que el texto enlaza (ver [`scripts/entrega/`](../../scripts/entrega/README.md)). Alcanza con que la fila las enlace.
 
 Como apoyo del inicio, se puede sumar una captura de la línea de tiempo de un issue, por ejemplo el #10: GitHub muestra ahí, con su fecha, cuándo entró al tablero y cuándo cambió de columna el 22/11. Va como `historial-AAAA-MM-DD-issue-10.png`, con la fecha del día en que se saca: es una captura del historial, no del tablero de ese día.
 
