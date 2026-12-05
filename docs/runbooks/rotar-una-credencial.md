@@ -214,9 +214,9 @@ Para verificar no hace falta leer el valor del secreto: alcanza con que los serv
 
 **Gitleaks, probado el 2026-12-02** en una copia local del repo, con la imagen y las opciones del CI. `main` dio 0 hallazgos. Un commit con `POSTGRES_PASSWORD: algoreal123` en el compose dio 1, de la regla `tero-compose-env-literal-password`, con el valor tapado y el fingerprint `<commit>:docker-compose.yml:tero-compose-env-literal-password:19`. Sacar el valor en un commit nuevo lo dejó en 1, porque Gitleaks revisa todo el historial. Con el fingerprint en `.gitleaksignore`, en LF y con su comentario, volvió a 0.
 
-**Pendiente**, porque usan las credenciales y los secrets de Nacho:
+**No se probaron** dos partes, porque usan las credenciales y los secrets de Nacho:
 
-- **Las credenciales de la sesión:** el bucle de arriba, antes de la próxima corrida del CD.
+- **Las credenciales de la sesión en los environments:** el bucle de arriba. Se ejercita en la próxima corrida del CD, antes de la defensa: el job tiene que pasar `terraform init` con los secrets recién cargados.
 - **`CLAVE_ESTADO`:** cifrar un archivo cualquiera con el comando de `scripts/cd/guardar-estado.sh` y descifrarlo con el de su encabezado, con la clave del gestor.
 
 **Redis, ya probado:** la primera corrida del CD en Dev (46466863506, 2026-11-30) rotó la clave, porque Dev se había creado con `redis_password_version` en 1 y el `.tfvars` dice 2. El plan mostró `secret_string_wo_version = 1 -> 2 # forces replacement` y `auth_token_wo_version = 1 -> 2`, junto con el dashboard, las alarmas y la Lambda (`Plan: 26 to add, 7 to change, 7 to destroy.`), y después Newman pasó 12 de 12, con checkout contra Redis.
@@ -225,7 +225,7 @@ Para verificar no hace falta leer el valor del secreto: alcanza con que los serv
 
 ## Guion para la defensa
 
-Si el auditor pide rotar una credencial, la de la base de Dev muestra todo en pocos minutos, con Dev prendido:
+Si el auditor pide rotar una credencial, la de la base de Dev muestra todo en pocos minutos, con Dev prendido. Dev está destruido desde el 2026-12-02: se vuelve a crear antes, con una sesión del lab (README de `infra/`, ["Qué queda prendido"](../../infra/README.md#qué-queda-prendido)). Como el Dev nuevo arranca con `db_password_version` en 2, en la defensa se sube a 3:
 
 1. **Qué es y dónde está:** el secreto `tero-dev/db` y RDS, y los cuatro servicios que la leen al arrancar.
 2. **Subir `db_password_version`** en `envs/dev.tfvars` y generar el plan.

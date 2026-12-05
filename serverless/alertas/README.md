@@ -2,7 +2,7 @@
 
 `tero-<ambiente>-alertas` le suma a cada cambio de estado de una alarma lo que el mail de CloudWatch no trae: qué SHA corre y desde cuándo, cómo está cada servicio en ECS, qué tareas se detuvieron y los últimos errores de sus logs, con los links para seguir. Es el componente serverless de Tero, y su propósito es de observabilidad: el aviso deja hechos los primeros pasos de los runbooks de [5xx](../../docs/runbooks/alarma-5xx.md) y de [memoria](../../docs/runbooks/alarma-memoria.md).
 
-Las decisiones, las alternativas y lo que falta probar en el lab están en el [ADR 0006](../../docs/adr/0006-lambda-de-alertas.md). El Terraform está en [`infra/alertas.tf`](../../infra/alertas.tf).
+Las decisiones, las alternativas, lo que se probó en Dev el 2026-12-02 y lo que queda pendiente están en el [ADR 0006](../../docs/adr/0006-lambda-de-alertas.md#evidencia). El Terraform está en [`infra/alertas.tf`](../../infra/alertas.tf).
 
 ## Cómo funciona
 
@@ -105,7 +105,7 @@ docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -e PIP_ONLY_BINARY=:all: -v "${PWD}
 ```
 
 - `tests/requirements.txt` fija boto3 y botocore en 1.43.127, las versiones de la imagen `public.ecr.aws/lambda/python:3.13` al 2026-11-28, y pytest y pytest-cov con sus dependencias, todo con hash. Las pruebas pasan también en esa imagen, con su boto3. Pero el runtime que corre en AWS puede traer un botocore anterior: en Dev, el 2026-11-30, `FilterLogEvents` rechazó `startFromHead`, que botocore conoce desde junio de 2026. Por eso la función repite la búsqueda sin ese parámetro si el SDK no lo conoce, y cuatro pruebas cubren ese caso.
-- `tests/eventos/` tiene los mensajes de CloudWatch que usan las pruebas, con la cuenta `123456789012`. Salen del esquema documentado, porque se escribieron antes de que las alarmas se aplicaran en Dev, el 2026-11-30: hay que reemplazarlos por los reales que registra la línea `alarma recibida` (ver "Cómo leer sus logs"), sin la cuenta ni ARNs de suscripción.
+- `tests/eventos/` tiene los mensajes de CloudWatch que usan las pruebas, con la cuenta `123456789012`. Salen del esquema documentado, porque se escribieron antes de que las alarmas se aplicaran en Dev, el 2026-11-30: quedan así, porque los mensajes reales de Dev se perdieron con el ambiente, que se destruyó el 2026-12-02. El reemplazo queda pendiente para la próxima vez que exista un ambiente, con la línea `alarma recibida` (ver "Cómo leer sus logs"), sin la cuenta ni ARNs de suscripción.
 - En el CI corren en el job `Lambda de alertas (pytest)`, con el mismo comando, el usuario del runner y el código de solo lectura.
 
 ## Cómo se despliega

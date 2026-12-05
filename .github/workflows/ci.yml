@@ -5,7 +5,8 @@
 # Orden: secretos, sast y dependencias corren en paralelo. Si pasan los tres, imagenes construye,
 # escanea y prueba las imágenes. Solo en push a main, publicar sube a GHCR exactamente los tar
 # que imagenes escaneó y probó. infra prueba el Terraform; lambda, la Lambda de alertas
-# (serverless/alertas), y calidad analiza el código con SonarQube Cloud: los tres en paralelo con
+# (serverless/alertas), y calidad analiza el código con SonarQube Cloud si SONARQUBE_ACTIVO lo
+# activa (hoy pasa sin analizar, ver más abajo): los tres en paralelo con
 # todo lo anterior. resumen junta el resultado de cada gate.
 name: CI
 
@@ -184,6 +185,8 @@ jobs:
             -v "$RUNNER_TEMP/trivy-cache:/cache" \
             "$TRIVY_IMAGE" image --cache-dir /cache --download-db-only --no-progress
 
+      # Trivy fs no mira las dependencias de desarrollo de npm y Yarn (sin --include-dev-deps): no
+      # llegan a las imágenes. Ver "Dependencias de desarrollo" en docs/informes/seguridad.md.
       - name: Gate de dependencias (CRITICAL y HIGH con parche disponible)
         run: |
           set +e
@@ -301,8 +304,8 @@ jobs:
     name: Calidad (SonarQube Cloud)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # Sin needs, y ni imagenes ni publicar lo esperan: frena el merge como check obligatorio, no
-    # la publicación (ver el ADR 0003). Tiene solo contents: read, el del workflow, y el único
+    # Sin needs, y ni imagenes ni publicar lo esperan: cuando sea check obligatorio, va a frenar el
+    # merge, no la publicación (ver el ADR 0003). Tiene solo contents: read, el del workflow, y el único
     # secreto es SONAR_TOKEN, en los dos pasos que lo usan.
     outputs:
       detalle: ${{ steps.decidir.outputs.detalle }}

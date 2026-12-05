@@ -1,6 +1,6 @@
 # Zip de la entrega
 
-[`armar-zip.sh`](armar-zip.sh) arma el zip que se sube a Gestión ([#39](https://github.com/ignaciocomp/tero-devops/issues/39)): el repositorio con todo su historial, la documentación en PDF y las capturas del tablero. Clona GitHub, así que entra lo que está en `main` y en las otras ramas, no lo que hay en tu copia: el zip final se arma después del congelamiento (ver [Plan e hitos](../../docs/gestion/README.md#plan-e-hitos)), con la captura de cierre ([#38](https://github.com/ignaciocomp/tero-devops/issues/38)) ya en `main`.
+[`armar-zip.sh`](armar-zip.sh) arma el zip que se sube a Gestión ([#39](https://github.com/ignaciocomp/tero-devops/issues/39)): el repositorio con todo su historial, la documentación en PDF y las capturas del tablero. Clona GitHub, así que entra lo que está en `main` y en las otras ramas, no lo que hay en tu copia: el zip final se arma después de mergear el PR de cierre, que marca el congelamiento (ver [Plan e hitos](../../docs/gestion/README.md#plan-e-hitos)), con la captura de cierre ([#38](https://github.com/ignaciocomp/tero-devops/issues/38)) ya en `main`.
 
 ```bash
 bash scripts/entrega/armar-zip.sh                  # deja el zip en ~/tero-entrega
@@ -43,4 +43,4 @@ El `tar.exe` de Windows guarda los permisos como 666 en los archivos y 777 en la
 - Ni `.env` ni nada que ignore `.gitignore` (el estado de Terraform, `alarmas.auto.tfvars`, `node_modules`), aunque esté versionado con `git add -f`; el remoto sin credenciales y sin reflogs, que guardan el mail de quien clonó.
 - Gitleaks, con la imagen y la configuración del CI, sin hallazgos en todo el historial, y que haya revisado cada commit que cambia texto: si git no puede leer el repo, Gitleaks no revisa nada y sale igual sin error.
 - Cada captura de `docs/gestion/` también en el PDF de ese documento, como pide el [#38](https://github.com/ignaciocomp/tero-devops/issues/38): si el documento no la enlaza, no llega al anexo, y corta.
-- Capturas de al menos tres momentos, como pide la letra, contadas por la fecha del nombre (`tablero-AAAA-MM-DD.png`). Si son menos, avisa y arma el zip igual: hasta el 6/12 falta la de cierre.
+- Capturas de al menos tres momentos, como pide la letra, contadas por la fecha del nombre (`tablero-AAAA-MM-DD.png`). Si son menos, avisa y arma el zip igual.
