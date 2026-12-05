@@ -82,7 +82,7 @@ Están en `.github/workflows/ci.yml`, con cada herramienta en un contenedor con 
 | Secretos | Gitleaks 8.30.1, sobre todo el historial | Hay al menos un hallazgo | `.gitleaksignore`, por fingerprint: los 10 del commit inicial, ya rotados | 105 commits, 0 hallazgos |
 | SAST | Semgrep 1.186.0: siete packs del registry y las 2 reglas propias de `.semgrep/` | Hay un hallazgo ERROR, CRITICAL o HIGH | `nosemgrep: <regla>`, con justificación | 0 |
 | Calidad | Semgrep, el mismo escaneo | Hay más hallazgos WARNING o MEDIUM que `SEMGREP_MAX_WARNINGS`, hoy 1 | `nosemgrep`, como en SAST. El umbral no se sube: se baja con un PR | Pasó: 2 hallazgos en total (ver abajo) |
-| Dependencias | Trivy 0.76.2 `fs` | Hay una vulnerabilidad CRITICAL o HIGH con parche | `.trivyignore`, con vencimiento. Hoy no tiene entradas | 0, en los 7 archivos de dependencias |
+| Dependencias | Trivy 0.76.2 `fs` | Hay una vulnerabilidad CRITICAL o HIGH con parche | `.trivyignore`, con vencimiento. Desde el 2026-12-04 tiene dos, de OpenSSL en las imágenes ([informe de seguridad](seguridad.md#excepciones-en-trivyignore)) | 0, en los 7 archivos de dependencias |
 | Imágenes | Trivy 0.76.2 `image`, sobre el tar de cada imagen, antes de publicarla | Lo mismo, por imagen | `.trivyignore` | 0, en las 6 imágenes |
 | Prueba de humo | `scripts/smoke-test.sh` | Falla una prueba | No hay | 53 de 53 |
 | Integración | Newman 6.2.3 | Falla una aserción o un request, o no corre ninguna aserción | No hay | 12 de 12 |

@@ -91,11 +91,10 @@ Es el caso al que apunta la recomendación 4: Dependabot avisa cuando una vulner
 
 El gate falla con las CRITICAL y HIGH que **tienen** parche (`--ignore-unfixed`). Las que no tienen parche no lo hacen fallar: el paso de informe del pipeline las lista en cada corrida, y acá quedan registradas con su justificación y una fecha de revisión. Todas son paquetes del sistema operativo de las imágenes base (Debian 13).
 
-No van en `.trivyignore`. Al principio estaban también ahí, y en la revisión del PR #41 apareció el problema: una entrada en `.trivyignore` ignora la CVE aunque salga el parche, así que hasta el vencimiento el gate habría pasado con una vulnerabilidad que ya tenía arreglo. `.trivyignore` queda solo para las que tienen parche y todavía no se pueden aplicar (hoy, ninguna).
+No van en `.trivyignore`. Al principio estaban también ahí, y en la revisión del PR #41 apareció el problema: una entrada en `.trivyignore` ignora la CVE aunque salga el parche, así que hasta el vencimiento el gate habría pasado con una vulnerabilidad que ya tenía arreglo. `.trivyignore` queda solo para las que tienen parche y todavía no se pueden aplicar: desde el 2026-12-04, las dos de OpenSSL de la sección siguiente.
 
 | CVE | Paquete | Imágenes | Por qué se acepta | Revisión |
 |---|---|---|---|---|
-| CVE-2026-124709 | openssl (`libssl3t64`) 3.5 | ui, admin, checkout, carts | DoS en streams QUIC; los servicios sirven HTTP/1.1 sobre TCP y no usan QUIC | 2026-12-31 |
 | CVE-2026-76642, 78408, 78409, 78410 | util-linux 2.41.5 | carts | Fallas en helpers de `mount` y `nsenter`; el contenedor corre sin root, sin bits setuid y no monta nada | 2026-12-31 |
 | CVE-2026-54369 | libacl1 2.3.2 | carts | La aplicación no usa ACLs y corre sin privilegios | 2026-12-31 |
 | CVE-2025-69720 | ncurses 6.5 | carts | El servicio no usa terminal ni procesa terminfo externo | 2026-12-31 |
@@ -104,6 +103,10 @@ No van en `.trivyignore`. Al principio estaban también ahí, y en la revisión 
 | CVE-2026-9538 | perl-base 5.40.1 | carts | Debian no lo va a parchear por ahora; la aplicación no ejecuta Perl ni abre archivos tar | 2026-12-31 |
 
 Cuando Debian publique un parche, el gate falla en la corrida siguiente, porque la vulnerabilidad deja de estar "sin parche". En carts el parche entra en el próximo build, por el `apt-get upgrade`. En ui, admin y checkout hay que esperar a que se reconstruya la imagen distroless, que el build trae con `--pull`. Si mientras tanto hace falta que el pipeline pase, la CVE va a `.trivyignore` con un vencimiento corto y se saca cuando la imagen base trae el parche. La imagen de carts concentra casi todas porque es la única que no es distroless (no hay distroless con Python 3.12; ver ADR 0001).
+
+### Excepciones en `.trivyignore`
+
+El 2026-12-04 pasó lo que describe el párrafo anterior. Debian publicó el parche de OpenSSL (`libssl3t64` 3.5.10-1~deb13u1) para la CVE-2026-124709, que estaba en esta tabla, y para la CVE-2026-107494, nueva. El gate de imágenes empezó a fallar en ui, checkout y admin, que la traen de `gcr.io/distroless/nodejs22-debian13` y no tienen `apt` para actualizarla. carts ya trae el parche, por su `apt-get upgrade`. Las dos son DoS en QUIC, y los servicios sirven HTTP/1.1 sobre TCP, sin QUIC: el riesgo es el mismo que se aceptaba antes del parche. Por eso van a `.trivyignore` con vencimiento el 2026-12-11. Si para entonces la imagen distroless no trae el parche, el gate vuelve a fallar y se revisan de nuevo. Si lo trae antes, se sacan.
 
 ## Análisis estático (Semgrep)
 
