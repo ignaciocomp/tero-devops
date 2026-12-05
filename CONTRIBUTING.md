@@ -35,6 +35,7 @@ Las ramas son cortas: un bloque de trabajo, de uno a tres días.
 ## Pull requests
 
 - Usá la plantilla: qué cambia, por qué, cómo probarlo, evidencia y lo que queda fuera de alcance.
+- Nombrá el issue en la descripción: `Closes #N` si el PR lo completa, `Refs #N` si es una parte. Al abrir el PR, pasá su tarjeta a En revisión. Al mergear el que cierra el issue, pasala a Hecho: el tablero no las mueve solo ([docs/gestion](docs/gestion/README.md#columnas)).
 - Revisa la otra persona del equipo. Nadie aprueba su propio PR: GitHub no lo deja y la protección de `main` pide una aprobación.
 - La revisión se hace con comentarios en líneas concretas: preguntas de verdad o pedidos con una propuesta. Una aprobación sin comentarios no sirve como evidencia de revisión.
 - El autor contesta cada comentario. Los arreglos van en commits nuevos y se responde "Corregido en <hash>". Después de pedir revisión, nada de `--amend` ni `push --force`.
@@ -45,5 +46,5 @@ Las ramas son cortas: un bloque de trabajo, de uno a tres días.
 ## Antes de pedir revisión
 
 - Si el cambio toca la aplicación o compose: `bash scripts/smoke-test.sh` (ver el [README](README.md)).
-- Cuando el CI esté activo, que la ejecución del PR esté en verde.
-- Si SonarQube Cloud marca algo en el código nuevo, se corrige en el PR. Un falso positivo o un hotspot seguro se marca en SonarQube Cloud, nunca con un `NOSONAR`, y se explica en la descripción del PR ([ADR 0003](docs/adr/0003-ci-y-quality-gates.md#cómo-se-maneja-una-excepción)).
+- Que el CI del PR esté en verde: si uno de los seis checks obligatorios está en rojo o sin terminar, GitHub no deja mergear ([ADR 0002](docs/adr/0002-estrategia-de-ramas.md)).
+- SonarQube Cloud todavía no analiza: el job pasa sin analizar hasta que el dueño lo active ([README, "Activar SonarQube Cloud"](README.md#activar-sonarqube-cloud)). Cuando esté activo, si marca algo en el código nuevo, se corrige en el PR. Un falso positivo o un hotspot seguro se marca en SonarQube Cloud, nunca con un `NOSONAR`, y se explica en la descripción del PR ([ADR 0003](docs/adr/0003-ci-y-quality-gates.md#cómo-se-maneja-una-excepción)).

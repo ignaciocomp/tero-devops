@@ -82,10 +82,10 @@ Si el apply lo corría el CD, el `errored.tfstate` quedó cifrado en el artifact
 
 Según la estimación del ADR 0005, Dev y Test cuestan unos USD 4,8 por día cada uno, y Prod unos 8,1. El crédito es de USD 40: con cualquiera de los tres prendido todo el día, no llega a la defensa. Por eso:
 
-- **Dev queda pausado**: los seis servicios en 0 y la base parada, unos USD 2 por día. Los ALB y Redis no se pueden parar. Se prende para cada sesión de trabajo.
-- **Test y Prod** existen solo durante una corrida del CD, que los crea y los destruye al final (ver "Apagar un ambiente"). Para la defensa, una corrida con `mantener_prod` un rato antes, y después se baja.
+- **Dev está destruido** desde el 2026-12-02, al terminar las pruebas del [informe de observabilidad](../docs/informes/observabilidad.md): pausado gastaba unos USD 2 por día, y con el crédito no llegaba a la defensa ([ADR 0005](../docs/adr/0005-learner-lab-e-infraestructura.md#costo)). Hoy no hay ningún ambiente. Para los ensayos y la defensa se vuelve a crear, con una sesión del lab, con el CD (`hasta = dev` y `pausar_dev` desmarcado) o con `scripts/cd/desplegar.sh` ([README](../README.md#desplegar-dev-desde-cero)), en dos despliegues con dos SHA de `main`, así el rollback tiene a qué volver. Cada mail de `ALARM_EMAILS` confirma su suscripción. Al terminar, se destruye ("Apagar un ambiente"), no se pausa.
+- **Test y Prod** existen solo durante una corrida del CD, que los crea y los destruye al final (ver "Apagar un ambiente"). Para mostrar el dashboard de Prod con tráfico y un aviso que llega, una corrida con `mantener_prod` un rato antes, y después se baja.
 
-**Prender Dev para una sesión**, de una de estas dos formas:
+**Prender Dev para una sesión**, si Dev existe y está pausado. Si no existe, como desde el 2026-12-02, se crea como dice el punto anterior. Con Dev pausado, de una de estas dos formas:
 - **Con el CD**: `hasta = dev` y `pausar_dev` desmarcado. Despliega el SHA que se elija y arranca la base si está parada.
 - **A mano**: primero la base, `aws rds start-db-instance --db-instance-identifier tero-dev` y `aws rds wait db-instance-available --db-instance-identifier tero-dev`, y después el `plan` y el `apply` de siempre, que devuelven los servicios a las tareas del `.tfvars`. Con la base parada, los servicios no arrancan y el apply falla por el circuit breaker.
 
@@ -143,7 +143,7 @@ terraform apply dev.tfplan
 ```
 
 - **`-reconfigure`** es necesario al cambiar de ambiente: cada uno tiene su propio estado (`tero/<ambiente>/terraform.tfstate`). Ojo: nada impide planificar Dev contra el estado de Prod si te olvidás del `init`. Antes de aplicar, mirá que el plan diga `tero-<ambiente>`.
-- **El zip de la Lambda de alertas se arma en el plan**, en `infra/.build/alertas.zip` (git lo ignora). El `apply` de un plan guardado lo necesita, así que el plan y el apply van en la misma máquina. El CD (#26) tiene que planear y aplicar en el mismo job, o pasar `infra/.build/` junto con el plan.
+- **El zip de la Lambda de alertas se arma en el plan**, en `infra/.build/alertas.zip` (git lo ignora). El `apply` de un plan guardado lo necesita, así que el plan y el apply van en la misma máquina. Por eso el CD planea y aplica en el mismo job ([ADR 0007](../docs/adr/0007-cd.md)).
 - **`image_tag`** es el SHA completo de un commit de `main` que el CI publicó en GHCR. No va en el `.tfvars`: el CD (#26) pasa el mismo SHA a Dev, Test y Prod. Una etiqueta como `latest` o `main` no se acepta.
 - **`admin_allowed_cidrs`** está vacío en los tres ambientes, así que el panel de admin no es accesible hasta que se agregue un rango (por ejemplo, la IP de quien lo usa, con `/32`). `0.0.0.0/0` no se acepta.
 - **El `apply` espera a que terminen los despliegues** (`wait_for_steady_state`). Si las tareas nuevas no arrancan, ECS vuelve a la versión anterior y el `apply` falla.
@@ -426,7 +426,7 @@ Los seis paquetes de GHCR son públicos, así que ECS los baja sin credenciales.
 
 ## Pendiente
 
-- **Crear `catalogdb` y `cartdb` desde Terraform.** Hoy las crea el CD con una tarea única de `psql` (fase 2 del primer apply). Va con el #23.
+- **Crear `catalogdb` y `cartdb` desde Terraform.** Hoy las crea el CD con una tarea única de `psql` (fase 2 del primer apply). Desde Terraform haría falta un bastión o una Lambda solo para eso, porque la base está en subredes privadas ([ADR 0007](../docs/adr/0007-cd.md#alternativas-consideradas)). Queda como mejora.
 - **Flow Logs de la VPC**, a un bucket S3 (ver el ADR 0005).
 - **Health check de contenedor.** Las imágenes son distroless, sin shell ni `curl`. Hoy el circuit breaker se guía por el health check de los ALB.
 - **HTTPS y access logs de los ALB:** son riesgos aceptados, con fecha de revisión en el ADR 0005.

@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-11-22
 - **Código analizado:** `main` en `5f19eae` (antes) y la rama `ci/seguridad-y-build` con las correcciones (después).
-- **Actualizado:** 2026-11-27, con los hallazgos de la revisión manual que resolvió el PR del #18; 2026-11-28, con el Redis de la nube del PR #44 y con la Lambda de alertas del #29; 2026-12-01, con la vulnerabilidad de `cross-spawn` que puso en rojo el gate de dependencias; y 2026-12-02, con el ALB interno del #49, que en el Learner Lab deja a admin sin llegar a catalog.
+- **Actualizado:** 2026-11-27, con los hallazgos de la revisión manual que resolvió el PR del #18; 2026-11-28, con el Redis de la nube del PR #44 y con la Lambda de alertas del #29; 2026-12-01, con la vulnerabilidad de `cross-spawn` que puso en rojo el gate de dependencias; 2026-12-02, con el ALB interno del #49, que en el Learner Lab deja a admin sin llegar a catalog; y 2026-12-04, con las alertas de Dependabot y las dependencias de desarrollo que el gate no mira.
 - **Herramientas:** Gitleaks 8.30.1, Trivy 0.76.2 y Semgrep 1.186.0, con las mismas versiones y opciones que el pipeline (ver el [ADR 0003](../adr/0003-ci-y-quality-gates.md)).
 
 ## Resumen
@@ -46,6 +46,15 @@ Esas contraseñas se rotaron y salieron del código en el PR #1, y hoy los valor
 
 Todas tenían versión corregida, así que ninguna se aceptó como excepción.
 
+### Dependencias de desarrollo
+
+Trivy `fs` no informa por defecto las dependencias de desarrollo de `yarn.lock` y `package-lock.json` (para eso existe `--include-dev-deps`), así que el gate de dependencias mira solo lo que llega a producción. Lo dejamos así a propósito: las de desarrollo (`@nestjs/cli`, `webpack`, `typescript`) corren solo en la etapa de build, y la imagen final de checkout se arma después de `yarn workspaces focus --production`. Esa imagen pasa además por Trivy `image`.
+
+Las de desarrollo las ve Dependabot. Al 2026-12-04 son 23 de sus 39 alertas abiertas, todas en el `yarn.lock` de checkout: 12 HIGH, 5 MEDIUM y 6 LOW. Las 12 HIGH son `fast-uri` (8), `browserslist`, `glob` 11.0.1, `tmp` y `serialize-javascript`. `fast-uri` y `browserslist` (9 de las 12) se pueden subir con `yarn up -R`, dentro de sus rangos. Las otras 3 no: `@nestjs/cli` fija `glob` en 11.0.1, `external-editor` pide `tmp` ^0.0.33 y `terser-webpack-plugin` pide `serialize-javascript` ^6.0.2, y el parche está fuera de esos rangos. Para esas hace falta `resolutions` en `package.json` o una versión nueva de `@nestjs/cli`.
+
+- **Hallazgo:** el gate de dependencias no ve las vulnerabilidades de las herramientas de build. No llegan a la imagen, pero corren en el CI y en las máquinas del equipo.
+- **Recomendación:** subir `fast-uri` y `browserslist` con `yarn up -R`, en un PR aparte, y decidir `resolutions` para las otras tres. Se revisan a más tardar el 2026-12-31, con la tabla de vulnerabilidades sin parche.
+
 ## Imágenes (Trivy sobre cada imagen)
 
 - **catalog y orders:** además de los módulos, la biblioteca estándar de Go 1.24.13 tenía 23 CVE HIGH. Go 1.24 ya no recibe parches, así que se pasó el builder a `golang:1.27-trixie` (Go 1.27.4).
@@ -76,17 +85,16 @@ El #67 y el #68 se mergearon el 2026-12-01 a las 22:05, con el gate en verde: co
 
 En Linux, donde corren los contenedores y el CI, la falla no se puede explotar, y la versión nueva se comporta igual que la anterior: todo lo que cambia está en código que solo corre en Windows. Aun así, no correspondía una excepción en `.trivyignore`, que es para los parches que todavía no se pueden aplicar: este se podía aplicar sin tocar nada más.
 
-Es el caso al que apunta la recomendación 4: Dependabot avisa cuando una vulnerabilidad entra a la base de advisories de GitHub, sin esperar a un push. Sigue pendiente, y el repo tiene las alertas de Dependabot apagadas.
+Es el caso al que apunta la recomendación 4: Dependabot avisa cuando una vulnerabilidad entra a la base de advisories de GitHub, sin esperar a un push. Está hecho en parte: el repo tiene prendidas las alertas de Dependabot (las primeras son del 2026-12-02), pero no los PRs automáticos de actualización, y no hay `.github/dependabot.yml`. Al 2026-12-04 hay 39 alertas abiertas, ninguna CRITICAL. Las 12 HIGH son dependencias de desarrollo de checkout, que no llegan a la imagen ([Dependencias de desarrollo](#dependencias-de-desarrollo)). Las 16 de producción son MEDIUM (10) o LOW (6) y quedan debajo del umbral del gate: `pgx` en catalog y orders, `otel` en catalog, y `qs`, `uuid`, `glob` y `minimatch` en checkout.
 
 ## Vulnerabilidades sin parche
 
 El gate falla con las CRITICAL y HIGH que **tienen** parche (`--ignore-unfixed`). Las que no tienen parche no lo hacen fallar: el paso de informe del pipeline las lista en cada corrida, y acá quedan registradas con su justificación y una fecha de revisión. Todas son paquetes del sistema operativo de las imágenes base (Debian 13).
 
-No van en `.trivyignore`. Al principio estaban también ahí, y en la revisión del PR #41 apareció el problema: una entrada en `.trivyignore` ignora la CVE aunque salga el parche, así que hasta el vencimiento el gate habría pasado con una vulnerabilidad que ya tenía arreglo. `.trivyignore` queda solo para las que tienen parche y todavía no se pueden aplicar (hoy, ninguna).
+No van en `.trivyignore`. Al principio estaban también ahí, y en la revisión del PR #41 apareció el problema: una entrada en `.trivyignore` ignora la CVE aunque salga el parche, así que hasta el vencimiento el gate habría pasado con una vulnerabilidad que ya tenía arreglo. `.trivyignore` queda solo para las que tienen parche y todavía no se pueden aplicar: desde el 2026-12-04, las dos de OpenSSL de la sección siguiente.
 
 | CVE | Paquete | Imágenes | Por qué se acepta | Revisión |
 |---|---|---|---|---|
-| CVE-2026-124709 | openssl (`libssl3t64`) 3.5 | ui, admin, checkout, carts | DoS en streams QUIC; los servicios sirven HTTP/1.1 sobre TCP y no usan QUIC | 2026-12-31 |
 | CVE-2026-76642, 78408, 78409, 78410 | util-linux 2.41.5 | carts | Fallas en helpers de `mount` y `nsenter`; el contenedor corre sin root, sin bits setuid y no monta nada | 2026-12-31 |
 | CVE-2026-54369 | libacl1 2.3.2 | carts | La aplicación no usa ACLs y corre sin privilegios | 2026-12-31 |
 | CVE-2025-69720 | ncurses 6.5 | carts | El servicio no usa terminal ni procesa terminfo externo | 2026-12-31 |
@@ -95,6 +103,10 @@ No van en `.trivyignore`. Al principio estaban también ahí, y en la revisión 
 | CVE-2026-9538 | perl-base 5.40.1 | carts | Debian no lo va a parchear por ahora; la aplicación no ejecuta Perl ni abre archivos tar | 2026-12-31 |
 
 Cuando Debian publique un parche, el gate falla en la corrida siguiente, porque la vulnerabilidad deja de estar "sin parche". En carts el parche entra en el próximo build, por el `apt-get upgrade`. En ui, admin y checkout hay que esperar a que se reconstruya la imagen distroless, que el build trae con `--pull`. Si mientras tanto hace falta que el pipeline pase, la CVE va a `.trivyignore` con un vencimiento corto y se saca cuando la imagen base trae el parche. La imagen de carts concentra casi todas porque es la única que no es distroless (no hay distroless con Python 3.12; ver ADR 0001).
+
+### Excepciones en `.trivyignore`
+
+El 2026-12-04 pasó lo que describe el párrafo anterior. Debian publicó el parche de OpenSSL (`libssl3t64` 3.5.10-1~deb13u1) para la CVE-2026-124709, que estaba en esta tabla, y para la CVE-2026-107494, nueva. El gate de imágenes empezó a fallar en ui, checkout y admin, que la traen de `gcr.io/distroless/nodejs22-debian13` y no tienen `apt` para actualizarla. carts ya trae el parche, por su `apt-get upgrade`. Las dos son DoS en QUIC, y los servicios sirven HTTP/1.1 sobre TCP, sin QUIC: el riesgo es el mismo que se aceptaba antes del parche. Por eso van a `.trivyignore` con vencimiento el 2026-12-11. Si para entonces la imagen distroless no trae el parche, el gate vuelve a fallar y se revisan de nuevo. Si lo trae antes, se sacan.
 
 ## Análisis estático (Semgrep)
 
@@ -135,10 +147,10 @@ Riesgos aceptados por el #19, con su justificación en el [ADR 0003](../adr/0003
 
 ## Recomendaciones
 
-1. Hacer obligatorios los checks del CI en la protección de `main` (issue #16), para que ningún merge saltee los gates.
+1. Hacer obligatorios los checks del CI en la protección de `main` (issue #16), para que ningún merge saltee los gates. **Hecho en el #16:** seis jobs del CI son checks obligatorios de `main`, con una aprobación y sin excepción para administradores ([ADR 0002](../adr/0002-estrategia-de-ramas.md)). El de SonarQube Cloud se suma cuando se active.
 2. Corregir los hallazgos de la revisión manual antes de desplegar en la nube: usuarios por servicio, TLS hacia la base, Redis con autenticación y los endpoints de diagnóstico fuera del alcance público. El #18 resolvió TLS hacia la base, la contraseña de Redis del lado de la app y `/topology`, y el #44, el ElastiCache con AUTH y TLS. Faltan los usuarios por servicio, `/chaos/*` (desde el #49, en el Learner Lab solo llegan a catalog ui y checkout) y los mensajes del driver en los errores de catalog y orders.
 3. Agregar un lockfile para carts (por ejemplo `pip-compile --generate-hashes`), así el escaneo del repo también ve las dependencias transitivas. Hoy solo se ven en la imagen.
-4. Sumar Dependabot (acciones, módulos de Go, npm y pip) para recibir PRs de actualización antes de que el gate frene el pipeline.
+4. Sumar Dependabot (acciones, módulos de Go, npm y pip) para recibir PRs de actualización antes de que el gate frene el pipeline. **Hecho en parte:** las alertas están prendidas (39 abiertas al 2026-12-04). Faltan los PRs de actualización y `.github/dependabot.yml`, y atender las de desarrollo que el gate no ve ([Dependencias de desarrollo](#dependencias-de-desarrollo)).
 5. Revisar la tabla de vulnerabilidades sin parche antes del 2026-12-31. Si antes sale un parche, el gate lo avisa solo. Las de Newman, en cambio, no las ve ningún gate: se vuelven a medir a mano, con los comandos de la evidencia del ADR 0003.
 6. Sacar `rimraf` y el script `prebuild` de checkout. Yarn 4 no corre `prebuild` antes de `build`, así que el build no lo usa, y es lo único que lleva `cross-spawn` a la imagen. En el `yarn.lock` seguiría, por `@nestjs/cli`, como dependencia de desarrollo.
 

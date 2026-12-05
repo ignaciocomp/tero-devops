@@ -21,7 +21,7 @@ Usamos **GitHub Flow**: una sola rama de larga vida, `main`, que siempre se pued
 
 | Regla | Cómo se aplica |
 |---|---|
-| `main` protegida | PR obligatorio, 1 aprobación de alguien distinto al autor, todas las conversaciones resueltas y los checks obligatorios del CI en verde. Cada push nuevo descarta la aprobación anterior. Sin force push ni borrado, también para administradores. |
+| `main` protegida | PR obligatorio, 1 aprobación de alguien distinto al autor, todas las conversaciones resueltas y los checks obligatorios del CI en verde. Cada push nuevo descarta la aprobación anterior, y quien hizo el último push no puede aprobar. Sin force push ni borrado, también para administradores. |
 | Una rama por bloque | Sale de `main` actualizada, vive pocos días y lleva un prefijo según el tipo de cambio (ver [CONTRIBUTING.md](../../CONTRIBUTING.md)). |
 | Revisión real | Comentarios en líneas concretas. El autor responde y corrige con commits nuevos; después de pedir revisión no se reescribe la historia de la rama. |
 | Merge commit | Se fusiona con "Create a merge commit": en `main` queda un commit "Merge pull request #N" por PR, con la historia de la rama. Así se ve qué entró en cada PR y se puede revertir un PR entero. |
@@ -54,6 +54,11 @@ La protección de `main` no tiene excepciones, ni para administradores: nadie pu
 ## Evidencia
 
 - Los PR #1 (credenciales), #2 (imágenes) y #3 (puertos) entraron con merge commit: `7557228`, `11e37c1` y `5f19eae`.
-- El PR #3 tiene 9 comentarios de revisión en líneas con sus respuestas, 3 commits de corrección del revisor que el autor revisó y probó, y todas las conversaciones resueltas antes del merge.
-- La protección de `main` se puede consultar con `gh api repos/ignaciocomp/tero-devops/branches/main/protection`, y los checks obligatorios con `--jq .required_status_checks`.
+- El [PR #44](https://github.com/ignaciocomp/tero-devops/pull/44) (base de Terraform, de Franco, revisado por Nacho) tiene 16 comentarios de revisión en líneas, cada uno con la respuesta del autor. De esa revisión salieron los issues #47 a #50.
+- El [PR #41](https://github.com/ignaciocomp/tero-devops/pull/41) (el CI, de Nacho, revisado por Franco) tiene 4 comentarios de revisión en líneas, cada uno con la respuesta del autor.
+- El PR #3 tiene 9 comentarios de revisión en líneas. El revisor sumó 3 commits de corrección, que el autor revisó y probó, y todas las conversaciones se resolvieron antes del merge.
+- En el #57, el #58, el #59 y el #60, Nacho pidió cambios dos veces antes de aprobar.
+- Los 33 PRs mergeados hasta el #74 tienen la aprobación del otro integrante: Franco aprobó los 21 de Nacho y Nacho, los 12 de Franco. El #52 se cerró sin mergear, a propósito.
+- La protección de `main` se puede consultar con `gh api repos/ignaciocomp/tero-devops/branches/main/protection`, y los checks obligatorios con `--jq .required_status_checks`. La API pide ser admin del repo.
+- Salida al 4/12: `required_approving_review_count` 1, `dismiss_stale_reviews` true, `require_last_push_approval` true (quien hizo el último push no puede aprobar), `enforce_admins` true, `required_conversation_resolution` true, `allow_force_pushes` false y `allow_deletions` false. Los checks obligatorios son los seis de la tabla de arriba.
 - Diagrama: [docs/diagramas/ramas.md](../diagramas/ramas.md).

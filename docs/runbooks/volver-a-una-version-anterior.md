@@ -28,7 +28,7 @@ Los comandos van en Git Bash. En PowerShell 5.1, los argumentos con punto sin co
    git switch main && git pull --ff-only && git status   # tiene que decir "nothing to commit"
    ```
 
-2. **Las credenciales de una sesión del lab de Nacho**, donde están el estado y los ambientes (README de `infra/`, "Credenciales").
+2. **Las credenciales de una sesión del lab de Nacho**, donde están el estado y los ambientes (README de `infra/`, "Credenciales"). Si el ambiente no existe, como Dev desde el 2026-12-02, no hay a qué volver: primero se crea, en dos despliegues con dos SHA de `main` (README de `infra/`, "Qué queda prendido").
 3. **`infra/alarmas.auto.tfvars`** con los mails de las alarmas (README de `infra/`, "Quién recibe los avisos"). Sin ese archivo, el plan borra las suscripciones.
 4. **El `init` del ambiente**, en una terminal nueva:
 

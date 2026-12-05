@@ -1,7 +1,7 @@
 # Informe de observabilidad
 
 - **Fecha:** 2026-12-02
-- **Ambiente:** Dev, creado de cero ese día con `main` en `40be34c` y `scripts/cd/desplegar.sh` desde una terminal (README, "Desplegar Dev desde cero"). Test y Prod no estaban levantados: el CD los crea y los destruye en cada corrida completa ([ADR 0007](../adr/0007-cd.md)).
+- **Ambiente:** Dev, creado de cero ese día con `main` en `40be34c` y `scripts/cd/desplegar.sh` desde una terminal (README, "Desplegar Dev desde cero"). Test y Prod no estaban levantados: el CD los crea y los destruye en cada corrida completa ([ADR 0007](../adr/0007-cd.md)). Al terminar la ventana, Dev se destruyó, como planea el [ADR 0005](../adr/0005-learner-lab-e-infraestructura.md#costo): los logs, el dashboard y las alarmas de esta ventana ya no existen en AWS, y lo que queda son los datos y las imágenes de este informe.
 - **Ventana:** de las 16:52 a las 18:20, en hora de Uruguay (UTC-3), como los gráficos. El tráfico es el de las pruebas, no el de clientes: Newman después de cada despliegue, 180 requests con orders en 0, la rotación de la clave de la base, y un rollback y su vuelta.
 - **Relacionado con:** los issues #24 (logs en CloudWatch), #27 (dashboard) y #28 (alarmas con su runbook), los ADR [0009](../adr/0009-observabilidad.md) y [0006](../adr/0006-lambda-de-alertas.md), y los runbooks de las alarmas de [5xx](../runbooks/alarma-5xx.md), de [memoria](../runbooks/alarma-memoria.md) y de la [Lambda de alertas](../runbooks/alarma-lambda-alertas.md).
 
@@ -131,7 +131,9 @@ Las dos de la aplicación y las dos de respaldo de la Lambda se probaron forzán
 
 ## Lo que falta
 
-- **Los mails confirmados, y una captura de un aviso.** En Dev quedaron sin confirmar. Antes de la defensa hay que confirmar los de Prod, que se crean de nuevo en cada corrida completa ([ADR 0009](../adr/0009-observabilidad.md)).
+Lo que necesita un ambiente se hace después de la entrega y antes de la defensa (del 8 al 18/12), con una sesión del lab y Dev creado de nuevo:
+
+- **Los mails confirmados, y una captura de un aviso.** En Dev quedaron sin confirmar. Antes de la defensa hay que confirmar los del Dev nuevo y los de Prod, que se crean de nuevo en cada corrida completa ([ADR 0009](../adr/0009-observabilidad.md)).
 - **Una captura del dashboard de Prod con tráfico**, desde la consola, para la defensa: el gráfico de las alarmas y los dos de logs no salen con `get-metric-widget-image`, así que esa captura es lo único que los muestra. Prod se destruye al final de cada corrida completa del CD, salvo con `mantener_prod`: la captura sale de una corrida con esa marca, un rato antes de la defensa ([README de `infra/`](../../infra/README.md#qué-queda-prendido)).
 - **El segundo caso del runbook de 5xx**, con ui en 0: no se probó.
 - **El interruptor por PR**, con `alertas_apagada = true`: se probó el camino de emergencia, por la CLI.
@@ -139,7 +141,7 @@ Las dos de la aplicación y las dos de respaldo de la Lambda se probaron forzán
 
 ## Cómo repetirlo
 
-Con una sesión del lab y Dev prendido, en Git Bash, desde `infra/` y después del `init` de Dev:
+Con una sesión del lab y Dev creado de nuevo (README de `infra/`, ["Qué queda prendido"](../../infra/README.md#qué-queda-prendido)), en Git Bash, desde `infra/` y después del `init` de Dev:
 
 - **Las alarmas:** "Cómo probarla" de los runbooks de [5xx](../runbooks/alarma-5xx.md#cómo-probarla), de [memoria](../runbooks/alarma-memoria.md#cómo-probarla) y de la [Lambda](../runbooks/alarma-lambda-alertas.md#cómo-probarla). Los avisos, en los logs de la función:
 

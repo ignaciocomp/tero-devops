@@ -4,7 +4,7 @@
 - **Herramienta:** Semgrep 1.186.0, en el job `sast` del pipeline (ver el [ADR 0003](../adr/0003-ci-y-quality-gates.md)).
 - **Reglas:** packs del registry `p/default`, `p/golang`, `p/python`, `p/javascript`, `p/typescript`, `p/nodejs` y `p/dockerfile`. Desde el PR del #18 (2026-11-27), también las reglas propias de [`.semgrep/`](../../.semgrep/tero.yml).
 - **Alcance:** los archivos versionados del repo (96 al 2026-11-22): código de los seis servicios, Dockerfiles, HTML y configuración. Desde el #44, también `infra/`, y desde el #29, la Lambda de alertas (`serverless/alertas`). Sin un `.semgrepignore` propio, Semgrep saltea por defecto las carpetas `tests/`: las pruebas de la Lambda quedan afuera, igual que en el CI.
-- **Actualización (2026-12-02):** se suma SonarQube Cloud (issue #20), en el job `calidad`, con su quality gate sobre el código nuevo de cada PR. Ver [SonarQube Cloud](#sonarqube-cloud) y [cómo se complementa con Semgrep](#cómo-se-complementan-semgrep-y-sonarqube-cloud).
+- **Actualización (2026-12-02):** se suma SonarQube Cloud (issue #20), en el job `calidad`, listo para activar, con su quality gate sobre el código nuevo de cada PR. Al 2026-12-04 no analiza: falta que el dueño active la cuenta y cargue `SONAR_TOKEN`. Ver [SonarQube Cloud](#sonarqube-cloud) y [cómo se complementa con Semgrep](#cómo-se-complementan-semgrep-y-sonarqube-cloud).
 
 ## Umbrales (quality gate)
 
@@ -18,7 +18,7 @@ El umbral funciona como un trinquete: cualquier hallazgo nuevo de nivel WARNING 
 
 ### SonarQube Cloud
 
-Desde el #20 (2026-12-02), el job `calidad` analiza con SonarQube Cloud el código de los seis servicios y de la Lambda de alertas (`sonar-project.properties`). En un PR hacia `main` espera el quality gate y falla si no pasa. Hasta que el dueño active la cuenta (README, "Activar SonarQube Cloud"), el job pasa sin analizar. Las decisiones están en el [ADR 0003](../adr/0003-ci-y-quality-gates.md#sonarqube-cloud).
+Desde el #20 (2026-12-02), el job `calidad` está listo para analizar con SonarQube Cloud el código de los seis servicios y de la Lambda de alertas (`sonar-project.properties`). Una vez activado, en un PR hacia `main` espera el quality gate y falla si no pasa. Hasta que el dueño active la cuenta ([README, "Activar SonarQube Cloud"](../../README.md#activar-sonarqube-cloud)), el job pasa sin analizar y no es check obligatorio: al 2026-12-04 todavía no analizó nada, y el análisis estático que corta el CI es Semgrep. Las decisiones están en el [ADR 0003](../adr/0003-ci-y-quality-gates.md#sonarqube-cloud).
 
 El quality gate es **Sonar way**, el que trae SonarQube Cloud: el plan Free, el de los repos públicos, no permite quality gates propios. Mira solo el código nuevo, que en un PR son las líneas que cambia el PR:
 
@@ -96,7 +96,7 @@ Por eso el gate actual sirve para evitar regresiones, pero no alcanza como medid
 
 ## Recomendaciones
 
-1. **Medir mantenibilidad con SonarQube Cloud** (issue #20), con su propio quality gate: 0 bugs y vulnerabilidades nuevas, duplicación menor a 3 % y un tope de code smells. Es gratis para repos públicos. **Hecho en el #20 (2026-12-02):** el job `calidad`, con Sonar way, que cubre esas condiciones y, en lugar del tope de code smells, limita la deuda técnica del código nuevo ([SonarQube Cloud](#sonarqube-cloud)). Empieza a analizar cuando el dueño active la cuenta, y la cobertura entra cuando haya reportes.
+1. **Medir mantenibilidad con SonarQube Cloud** (issue #20), con su propio quality gate: 0 bugs y vulnerabilidades nuevas, duplicación menor a 3 % y un tope de code smells. Es gratis para repos públicos. **Preparado en el #20 (2026-12-02), sin activar:** el job `calidad`, con Sonar way, que cubre esas condiciones y, en lugar del tope de code smells, limita la deuda técnica del código nuevo ([SonarQube Cloud](#sonarqube-cloud)). Empieza a analizar cuando el dueño active la cuenta, y la cobertura entra cuando haya reportes.
 2. **Sumar linters por lenguaje al CI:** ESLint en ui, admin y checkout; `golangci-lint` en catalog y orders; `ruff` en carts. Detectan errores comunes que Semgrep no busca.
 3. **Escribir reglas propias de Semgrep para lo que encontró la revisión manual**, por ejemplo un `sslmode=disable` literal o un `fmt.Sprintf` que arme un DSN con la contraseña. Así, si vuelven, el gate los frena. **Hecho en el PR del #18:** [`.semgrep/tero.yml`](../../.semgrep/tero.yml) tiene esas dos reglas, como ERROR. Sobre `main` antes del cambio encuentran los cuatro casos (catalog y orders), y sobre el código corregido, ninguno.
 4. **Fijar la versión de las reglas.** Hoy los packs se bajan del registry en cada corrida, así que el resultado puede cambiar sin cambios en el código. Exportarlas a un archivo versionado hace el gate repetible.

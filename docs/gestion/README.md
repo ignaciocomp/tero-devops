@@ -1,15 +1,15 @@
 # Gestión del proyecto
 
 - **Tablero:** [Tero - Obligatorio DevOps](https://github.com/users/ignaciocomp/projects/2), un GitHub Project con dos vistas: Tablero (las columnas) y Tabla (cada issue con su columna, responsable y etiquetas).
-- **Visibilidad:** privado al 2026-12-01. Lo ven los dos integrantes; para cualquier otra persona, el link da 404. Por eso la evidencia es lo que queda en el repo: las [capturas](#capturas) y la [evolución](#evolución-del-tablero) de este documento.
+- **Visibilidad:** privado al 2026-12-04. Lo ven los dos integrantes; para cualquier otra persona, el link da 404. Por eso la evidencia es lo que queda en el repo: las [capturas](#capturas) y la [evolución](#evolución-del-tablero) de este documento.
 - **Referencias:** los #N son issues y PRs de este repo. En el repo, GitHub no los convierte en links (en el PDF de la entrega, sí): se abren en `https://github.com/ignaciocomp/tero-devops/issues/N`, que lleva al PR cuando el número es de un PR.
-- **Datos al:** 2026-12-01 22:06, hora de Uruguay. Se regeneran con [`scripts/historial-tablero.sh`](../../scripts/historial-tablero.sh), como se explica en [de dónde salen los datos](#de-dónde-salen-los-datos).
+- **Datos al:** 2026-12-04 22:43, hora de Uruguay. Se regeneran con [`scripts/historial-tablero.sh`](../../scripts/historial-tablero.sh), como se explica en [de dónde salen los datos](#de-dónde-salen-los-datos).
 
 ## Cómo trabajamos
 
 Usamos Kanban. Somos dos, cada bloque de trabajo es chico y entra a `main` apenas se revisa (GitHub Flow, ver el [ADR 0002](../adr/0002-estrategia-de-ramas.md)). No hay un ritmo fijo de entregas que justifique sprints: lo que necesitamos ver es qué está en curso, qué espera revisión y qué falta.
 
-El tablero es un GitHub Project porque las tareas, los PRs y el código quedan en el mismo lugar. Cada tarea es un issue del repo, y desde el 22/11 cada PR nombra el issue al que responde. GitHub guarda en cada issue cuándo entró al tablero y cada cambio de columna: con ese registro se reconstruye la [evolución](#evolución-del-tablero).
+El tablero es un GitHub Project porque las tareas, los PRs y el código quedan en el mismo lugar. Cada tarea es un issue del repo, y desde el 22/11 los PRs nombran el issue al que responden, salvo el #55, el #62 y el #64, que fueron ajustes de un trabajo ya en curso. GitHub guarda en cada issue cuándo entró al tablero y cada cambio de columna: con ese registro se reconstruye la [evolución](#evolución-del-tablero).
 
 ## Columnas
 
@@ -28,7 +28,7 @@ El tablero es un GitHub Project porque las tareas, los PRs y el código quedan e
 
 ## Responsables y áreas
 
-Cada issue tiene un responsable (el assignee) y al menos una etiqueta de área. Al 1/12 son 40 issues, del #5 al #40 y del #47 al #50, y ninguno está sin responsable ni sin etiqueta. Los números del #41 al #46 son PRs: GitHub numera issues y PRs juntos.
+Cada issue tiene un responsable (el assignee) y al menos una etiqueta de área. Al 4/12 son 40 issues, del #5 al #40 y del #47 al #50, y ninguno está sin responsable ni sin etiqueta. Los números del #41 al #46 son PRs: GitHub numera issues y PRs juntos.
 
 Las áreas que nombra la letra, con sus issues:
 
@@ -45,17 +45,18 @@ El resto de las etiquetas son `ci-cd`, `ramas`, `docs`, `gestion`, `serverless` 
 
 ## Plan e hitos
 
-Kanban no fija iteraciones, así que el plan son unos pocos hitos con fecha. Las tareas que faltan para cada uno están en el tablero, y el orden sale de las dependencias que nombra cada issue: por ejemplo, el #15, la elección de la nube, bloquea Terraform, ECS, el CD, la Lambda y la observabilidad.
+Kanban no fija iteraciones, así que el plan son unos pocos hitos con fecha. Entregamos el 4/12, tres días antes del límite: los hitos del final se adelantaron, y la tabla dice la fecha real y la prevista. Las tareas que faltan para cada uno están en el tablero, y el orden sale de las dependencias que nombra cada issue: por ejemplo, el #15, la elección de la nube, bloquea Terraform, ECS, el CD, la Lambda y la observabilidad.
 
 | Hito | Fecha | Qué tiene que estar |
 |---|---|---|
-| Mitad | 29 o 30/11 | La captura de mitad ([#25](https://github.com/ignaciocomp/tero-devops/issues/25)) |
+| Mitad | 1/12 (prevista para el 29 o 30/11) | La captura de mitad ([#25](https://github.com/ignaciocomp/tero-devops/issues/25)) |
 | Todo en el mínimo | 2/12 | Cada área de la letra con lo mínimo hecho. El puntaje se reparte por área: conviene cubrirlas todas antes de profundizar en una |
-| Congelamiento | 5/12, 20:00 | Lo que no esté mergeado en `main` a esa hora no entra en la entrega |
-| Zip | 6/12 | La captura de cierre ([#38](https://github.com/ignaciocomp/tero-devops/issues/38)) y el zip ([#39](https://github.com/ignaciocomp/tero-devops/issues/39)), que arma [`scripts/entrega/armar-zip.sh`](../../scripts/entrega/README.md) |
-| Entrega | 7/12, antes de las 21:00 | La subida a Gestión ([#40](https://github.com/ignaciocomp/tero-devops/issues/40)). Apuntamos a subirla antes de las 18:00, por si algo falla |
+| Congelamiento | 4/12, al mergear el PR de cierre (previsto para el 5/12, 20:00) | Lo que no esté mergeado en `main` en ese momento no entra en la entrega |
+| Zip | 4/12, después de ese merge (previsto para el 6/12) | La captura de cierre ([#38](https://github.com/ignaciocomp/tero-devops/issues/38)) y el zip ([#39](https://github.com/ignaciocomp/tero-devops/issues/39)), que arma [`scripts/entrega/armar-zip.sh`](../../scripts/entrega/README.md) |
+| Entrega | 4/12 (el límite es el 7/12, a las 21:00) | La subida a Gestión ([#40](https://github.com/ignaciocomp/tero-devops/issues/40)), que hace Nacho |
+| Defensa | Entre el 8 y el 18/12 | Antes, con una sesión del lab: los ensayos de los runbooks ([#36](https://github.com/ignaciocomp/tero-devops/issues/36) y [#37](https://github.com/ignaciocomp/tero-devops/issues/37)), Dev recreado con el CD o con `scripts/cd/desplegar.sh` ([README](../../README.md#desplegar-dev-desde-cero)), los mails de las alarmas confirmados y las capturas de un aviso y del dashboard de Prod. Lo que se haga después de la entrega ya no está en el zip |
 
-El Project no tiene campos de fecha ni de iteración, y el repo no usa milestones: con dos personas y cinco hitos, alcanza con esta tabla y con lo que dice cada issue.
+El Project no tiene campos de fecha ni de iteración, y el repo no usa milestones: con dos personas y seis hitos, alcanza con esta tabla y con lo que dice cada issue.
 
 ## Capturas
 
@@ -64,14 +65,14 @@ El Project no tiene campos de fecha ni de iteración, y el repo no usa milestone
 | Inicio | [#8](https://github.com/ignaciocomp/tero-devops/issues/8) | — (el tablero se armó el 22/11) | No hay captura | Punto de partida: 36 issues, 3 en Hecho. El estado de ese día está reconstruido con el historial de GitHub, en la [evolución](#evolución-del-tablero) |
 | Primera captura | [#8](https://github.com/ignaciocomp/tero-devops/issues/8) | 28/11, 18:30 | [`tablero-2026-11-28.png`](tablero-2026-11-28.png) (vista Tablero) y [`tablero-2026-11-28-tabla.png`](tablero-2026-11-28-tabla.png) (vista Tabla) | Desde el 22/11: de 3 a 11 en Hecho (el CI con sus tres escáneres, el informe de seguridad, la estrategia de ramas y la app para la nube), 7 En revisión (Terraform, la nube, logs, dashboard y alarmas, Newman y los checks del CI) y 4 issues nuevos que salieron de la revisión del #44. En la vista Tablero se ven las cuatro columnas con sus totales (19, 3, 7 y 11); las tarjetas que no entran siguen con scroll. La vista Tabla muestra las primeras 18 de las 40 filas |
 | Mitad | [#25](https://github.com/ignaciocomp/tero-devops/issues/25) | 1/12, 02:14 (vista Tablero) y 21:58 (vista Tabla). Estaba prevista para el 29 o 30/11 | [`tablero-2026-12-01.png`](tablero-2026-12-01.png) (vista Tablero) y [`tablero-2026-12-01-tabla.png`](tablero-2026-12-01-tabla.png) (vista Tabla) | Desde el 22/11: de 3 a 22 en Hecho; en la vista Tabla, del #9 al #16 están en Hecho, y el 22/11 ninguno lo estaba. Desde la primera captura: de 11 a 22 en Hecho (el 28/11, Newman y los checks del CI; el 30/11, la nube, Terraform, el despliegue en ECS, el CD, la Lambda de alertas, el informe de calidad, los diagramas, los ADRs y la declaración de uso de IA) y ninguna En revisión. De las 8 En curso, seis tienen el trabajo mergeado y falta la prueba que pide su "Hecho cuando" (logs, dashboard y alarmas en AWS, el README de la nube y los runbooks), y las otras dos son las capturas de inicio y de mitad. En Por hacer quedan SonarQube, los cuatro issues de la revisión del #44, los ensayos de los runbooks, la captura de cierre, el zip y la subida a Gestión. En la vista Tablero se ven las cuatro columnas con sus totales (10, 8, 0 y 22) y las primeras cuatro tarjetas de Por hacer, En curso y Hecho; el resto sigue con scroll. La vista Tabla muestra las primeras 12 de las 40 filas |
-| Cierre | [#38](https://github.com/ignaciocomp/tero-devops/issues/38) | Pendiente: 6/12 | Pendiente | Pendiente |
+| Cierre | [#38](https://github.com/ignaciocomp/tero-devops/issues/38) | 4/12, 22:43, las dos vistas | [`tablero-2026-12-04.png`](tablero-2026-12-04.png) (vista Tablero) y [`tablero-2026-12-04-tabla.png`](tablero-2026-12-04-tabla.png) (vista Tabla) | Desde la captura de mitad: de 22 a 34 en Hecho (el 2/12, el #25 y el #8; el 3/12, del #47 al #50, el #24, #27, #28, #30 y #35, al mergearse del #71 al #74; el 4/12, el #34, cerrado a mano). En curso quedan SonarQube (#20), que no se activó, y el zip (#39), que se arma después de este merge; En revisión, esta captura (#38), con el #75 abierto; y en Por hacer, los ensayos de los runbooks (#36 y #37), para la defensa, y la subida a Gestión (#40). En la vista Tablero se ven las cuatro columnas con sus totales (3, 2, 1 y 34), todas las tarjetas de Por hacer, En curso y En revisión y las primeras siete de Hecho; el resto sigue con scroll. La vista Tabla muestra las primeras 20 de las 40 filas |
 
 No hay captura de inicio. La primera captura no la reemplaza ni se llama "de inicio": es el tablero del 28/11, recién puesto al día. Con ella, la de mitad y la de cierre hay tres capturas reales, y el estado del 22/11 sale de lo que registró GitHub. Si aparece una captura del 22 o del 23/11, entra con su fecha real, como `tablero-2026-11-22.png`.
 
 Cómo se saca cada una. Las saca Nacho, que es el responsable del #8, el #25 y el #38:
 
 1. Corré el script sin argumentos. En los conteos, la columna "cerrados fuera de Hecho" tiene que salir vacía, y el control del final tiene que coincidir. Si aparece algún issue, mové su tarjeta antes de sacar la captura, o la captura va a mostrar un tablero atrasado.
-2. Sacá la captura de la vista Tablero, con las cuatro columnas y sus totales a la vista; si no entran las cuatro, bajá el zoom del navegador. Las tarjetas que no entran siguen con scroll: para que entre entera la columna más larga (al 1/12, Hecho, con 22 tarjetas), el zoom tendría que quedar tan bajo que no se leerían. Va como `tablero-AAAA-MM-DD.png`, con la fecha del día en que la sacás, aunque llegue tarde: nunca la del momento que debería mostrar.
+2. Sacá la captura de la vista Tablero, con las cuatro columnas y sus totales a la vista; si no entran las cuatro, bajá el zoom del navegador. Las tarjetas que no entran siguen con scroll: para que entre entera la columna más larga (al 4/12, Hecho, con 34 tarjetas), el zoom tendría que quedar tan bajo que no se leerían. Va como `tablero-AAAA-MM-DD.png`, con la fecha del día en que la sacás, aunque llegue tarde: nunca la del momento que debería mostrar.
 3. Sacá otra de la vista Tabla. Es la vista que muestra cada tarea con su columna, su responsable y su área, que es lo otro que pide la letra, así que va siempre. Las filas que no entran siguen con scroll: la lista completa, con la columna, el responsable y las etiquetas de cada issue, es la primera sección que imprime el script. Va como `tablero-AAAA-MM-DD-tabla.png`.
 4. Si podés, sacalas en pantalla completa: el reloj de la barra de tareas deja la fecha en la imagen.
 5. Completá la fila: fecha, archivos y qué cambió desde la anterior (la primera captura, desde el estado reconstruido del 22/11). Después sumá ese momento a la [tabla de la evolución](#lo-que-registraba-el-tablero-y-lo-que-estaba-cerrado) con los conteos del paso 1, sumá su fecha y hora al comando para [regenerarlo todo](#de-dónde-salen-los-datos) y actualizá "Datos al".
@@ -85,12 +86,12 @@ Como apoyo del inicio, se puede sumar una captura de la línea de tiempo de un i
 
 GitHub guarda, en la línea de tiempo de cada issue, cuándo entró al tablero y cada cambio de columna, con la fecha, quién lo hizo y las columnas de origen y de destino. Se leen con la API de GraphQL: los eventos `AddedToProjectV2Event` y `ProjectV2ItemStatusChangedEvent` de `timelineItems`, este último con `previousStatus` y `status`. La API REST de timeline también registra cada cambio, pero no dice de qué columna a cuál, así que no alcanza. Las fechas de cierre de los issues y de apertura y merge de los PRs salen de la misma API.
 
-El estado en un momento dado sale de repetir los eventos hasta ese minuto. Como control, el script reconstruye también el estado de ahora y lo compara con lo que muestra GitHub: la columna de cada tarjeta y si su issue está abierto o cerrado. Al 1/12 coinciden las 40. Eso prueba que no falta ningún cambio que altere la columna final o el estado de una tarjeta, no que esté cada movimiento intermedio.
+El estado en un momento dado sale de repetir los eventos hasta ese minuto. Como control, el script reconstruye también el estado de ahora y lo compara con lo que muestra GitHub: la columna de cada tarjeta y si su issue está abierto o cerrado. Al 4/12 coinciden las 40. Eso prueba que no falta ningún cambio que altere la columna final o el estado de una tarjeta, no que esté cada movimiento intermedio.
 
 Para regenerarlo todo:
 
 ```bash
-bash scripts/historial-tablero.sh "2026-11-22 19:30" "2026-11-22 23:59" "2026-11-23 23:59" "2026-11-26 23:59" "2026-11-28 16:20" "2026-11-28 16:21" "2026-11-28 18:30" "2026-11-28 22:18" "2026-11-30 23:26" "2026-11-30 23:27" "2026-12-01 00:04" "2026-12-01 02:14" "2026-12-01 21:58"
+bash scripts/historial-tablero.sh "2026-11-22 19:30" "2026-11-22 23:59" "2026-11-23 23:59" "2026-11-26 23:59" "2026-11-28 16:20" "2026-11-28 16:21" "2026-11-28 18:30" "2026-11-28 22:18" "2026-11-30 23:26" "2026-11-30 23:27" "2026-12-01 00:04" "2026-12-01 02:14" "2026-12-01 21:58" "2026-12-02 16:05" "2026-12-03 15:50" "2026-12-04 21:02" "2026-12-04 22:43"
 ```
 
 - Solo lee: no mueve tarjetas ni toca issues.
@@ -118,6 +119,10 @@ Las columnas son lo que mostraba el tablero en cada momento. "Cerrados" es el tr
 | 2026-12-01 00:04, al día | 10 | 8 | 0 | 22 | 40 | 22 | — |
 | 2026-12-01 02:14, captura de mitad (vista Tablero) | 10 | 8 | 0 | 22 | 40 | 22 | — |
 | 2026-12-01 21:58, captura de mitad (vista Tabla) | 10 | 8 | 0 | 22 | 40 | 22 | — |
+| 2026-12-02 16:05, con el #69 mergeado | 10 | 7 | 0 | 23 | 40 | 23 | — |
+| 2026-12-03 15:50, con el #71 al #74 mergeados | 4 | 3 | 0 | 33 | 40 | 33 | — |
+| 2026-12-04 21:02, con el #34 cerrado y el #38 En curso | 3 | 3 | 0 | 34 | 40 | 34 | — |
+| 2026-12-04 22:43, captura de cierre | 3 | 2 | 1 | 34 | 40 | 34 | — |
 
 - **22/11, inicio.** El tablero se armó una semana después del primer PR. Entre las 19:24 y las 19:28 entraron 36 issues, del #5 al #40: 3 en Hecho, 6 En curso, 1 En revisión y 26 Por hacer. Los #5, #6 y #7 entraron directo a Hecho y se cerraron a mano en el mismo minuto: son el trabajo de los PRs #1, #2 y #3, del 15 al 20/11, y cada uno lo dice en un comentario. En curso quedaron el #8, el propio tablero, y del #10 al #14, que iban en el #41, todavía sin abrir. En revisión, el #9, con el #4 ya abierto.
 - **22/11, 19:47.** Se abre el #41 y sus seis tarjetas (#10 a #14 y #22) pasan a En revisión en el mismo minuto. Hasta acá el tablero estaba al día.
@@ -134,6 +139,13 @@ Las columnas son lo que mostraba el tablero en cada momento. "Cerrados" es el tr
 - **30/11, 23:27.** Se mueven 12 tarjetas en un minuto: las nueve cerradas pasan a Hecho, y el #30, el #34 y el #35, que tienen la documentación hecha y falta probarla, a En curso. El #8 sigue En revisión, sin PR abierto.
 - **1/12, 00:04.** El #8 vuelve a En curso: el issue sigue abierto hasta resolver la captura de inicio. Con eso, el tablero queda al día: 10 Por hacer, 8 En curso, ninguna En revisión y 22 Hecho.
 - **1/12, 02:14 y 21:58.** La captura de mitad: la vista Tablero a las 02:14 y la vista Tabla a las 21:58, con el tablero igual que a las 00:04. El #67 y el #68 estaban abiertos desde las 00:06, y ninguna tarjeta pasó a En revisión: el #67 nombra al #21, que ya estaba en Hecho, y el #68 nombra al #25, pero deja la captura fuera de alcance. Los dos se mergean a las 22:05.
+- **2/12, 16:02 y 16:35.** Se mergea el #69, GitHub cierra el #25 y su tarjeta pasa a Hecho en el mismo minuto. A las 16:35, el #8 se cierra a mano y pasa a Hecho. El #70, mergeado a las 15:24, nombra al #12 y al #14 con `Refs`, que ya estaban cerrados.
+- **2/12, 17:08.** El #20, el #39 y del #47 al #50 pasan a En curso.
+- **2/12, 20:41 y 20:44.** Del #47 al #50 pasan a En revisión al abrirse el #71 (20:41), y el #20 y el #39, al abrirse el #72 y el #73 (20:44).
+- **2/12, 22:07.** El #24, #27, #28, #30, #34 y #35 pasan a En revisión, con el #74 abierto a las 22:06.
+- **3/12, 15:41 y 15:42.** Se mergean del #71 al #74. GitHub cierra el #24, #27, #28, #30, #35 y del #47 al #50, y sus tarjetas pasan a Hecho a las 15:42. El #20, el #34 y el #39 vuelven a En curso: el #72, el #73 y el #74 los nombran con `Refs`, y siguen abiertos.
+- **4/12, 21:02.** El #34 se cierra a mano y pasa a Hecho: los dos runbooks se probaron de punta a punta el 2/12. El #38 pasa a En curso, para la captura de cierre. Queda 3 Por hacer, 3 En curso, ninguna En revisión y 34 Hecho. Del 2 al 4/12, cada tarjeta se movió en el mismo minuto en que se abrió o se mergeó su PR, o se cerró su issue, o en el siguiente: no hubo atraso.
+- **4/12, 21:09 y 22:43.** Se abre el #75, el PR de cierre, y el #38 pasa a En revisión en el mismo minuto. A las 22:43, la captura de cierre, las dos vistas, con el tablero igual que a las 21:09.
 
 ### El atraso de cada tarjeta
 
@@ -162,11 +174,11 @@ El 30/11 se repitió, más corto. El atraso corre igual que arriba, desde la ape
 | #15, #17, #23 y #29 | Se abrió el #65, que los cierra: 30/11 17:33. Se mergeó a las 22:40 | En curso | Hecho | 6 h |
 | #8 | Se mergeó el #53, y el issue siguió abierto: 28/11 22:37 | En revisión | En curso, recién el 1/12 a las 00:04 | 2 días y 1 h y media |
 
-La regla de los responsables no alcanzó: ninguno de los dos movió las tarjetas al mergear el #53, al abrir o mergear los PRs del #57 al #65, ni al cerrar a mano el #26, y quedaron como estaban hasta el 30/11 a las 23:27 (el #8, hasta el 1/12 a las 00:04). Al 1/12, todas las altas y los cambios de columna siguen siendo de la misma cuenta.
+La regla de los responsables no alcanzó: ninguno de los dos movió las tarjetas al mergear el #53, al abrir o mergear los PRs del #57 al #65, ni al cerrar a mano el #26, y quedaron como estaban hasta el 30/11 a las 23:27 (el #8, hasta el 1/12 a las 00:04). Al 4/12, todas las altas y los cambios de columna siguen siendo de la misma cuenta, la de Nacho.
 
 ### PRs y sus fechas
 
-Estado al 1/12 22:06.
+Estado al 4/12 21:02.
 
 | PR | Qué trae | Abierto | Mergeado | Issues |
 |---|---|---|---|---|
@@ -198,3 +210,9 @@ Estado al 1/12 22:06.
 | [#66](https://github.com/ignaciocomp/tero-devops/pull/66) | El aviso dice si los errores pueden no ser los últimos | 2026-11-30 22:56 | 2026-11-30 23:05 | `Refs #29` |
 | [#67](https://github.com/ignaciocomp/tero-devops/pull/67) | Cobertura con mínimo en la Lambda, y sin los `test` que no probaban nada | 2026-12-01 00:06 | 2026-12-01 22:05 | `Refs #21` |
 | [#68](https://github.com/ignaciocomp/tero-devops/pull/68) | Este documento al día, y la auditoría en el README | 2026-12-01 00:06 | 2026-12-01 22:05 | `Refs #25` |
+| [#69](https://github.com/ignaciocomp/tero-devops/pull/69) | La captura de mitad del tablero | 2026-12-01 22:29 | 2026-12-02 16:02 | `Closes #25` |
+| [#70](https://github.com/ignaciocomp/tero-devops/pull/70) | cross-spawn 7.1.2 en checkout, por una CVE | 2026-12-02 00:32 | 2026-12-02 15:24 | `Refs #12`, `Refs #14` |
+| [#71](https://github.com/ignaciocomp/tero-devops/pull/71) | Lo que quedó de la revisión del #44 | 2026-12-02 20:41 | 2026-12-03 15:41 | `Closes` #47 a #50 |
+| [#72](https://github.com/ignaciocomp/tero-devops/pull/72) | SonarQube Cloud listo para activar | 2026-12-02 20:44 | 2026-12-03 15:41 | `Refs #20` |
+| [#73](https://github.com/ignaciocomp/tero-devops/pull/73) | Script que arma el zip de la entrega | 2026-12-02 20:44 | 2026-12-03 15:41 | `Refs #39` |
+| [#74](https://github.com/ignaciocomp/tero-devops/pull/74) | Pruebas en Dev del 2/12 e informe de observabilidad | 2026-12-02 22:06 | 2026-12-03 15:41 | `Closes` #24, #27, #28, #30 y #35; `Refs #34` |

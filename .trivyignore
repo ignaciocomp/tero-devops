@@ -15,4 +15,11 @@
 #   # parche todavía, por qué el riesgo es aceptable mientras tanto y quién la revisa.
 #   CVE-AAAA-NNNNN exp:AAAA-MM-DD
 #
-# Hoy no hay ninguna.
+# CVE-2026-107494 y CVE-2026-124709: libssl3t64 3.5.9-1~deb13u1 en tero-ui, tero-checkout
+# y tero-admin. Debian publicó el parche (3.5.10-1~deb13u1) y la imagen base
+# gcr.io/distroless/nodejs22-debian13 todavía no lo trae: no se puede aplicar, porque la
+# distroless no tiene apt. Las dos son DoS en QUIC, y los servicios sirven HTTP/1.1 sobre TCP,
+# sin QUIC. carts ya trae el parche por su apt-get upgrade. Se sacan cuando el build, que trae
+# la base con --pull, tenga la versión nueva. Las revisa Nacho, desde el 2026-12-04.
+CVE-2026-107494 exp:2026-12-11
+CVE-2026-124709 exp:2026-12-11

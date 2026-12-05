@@ -12,7 +12,7 @@ Lo que aprendimos armando Tero, con lo que pasó y lo que cambiamos. Cada punto 
 
 **Sacar las claves del estado tiene su costo.** Las claves write-only no quedan en el estado, pero si un apply escribe solo la base o solo el secreto, quedan desparejadas. Lo encontramos revisando el #44, antes de que pasara, y quedó documentado cómo detectarlo y arreglarlo. Una decisión de seguridad también hay que pensarla en el caso de falla.
 
-**El crédito es un requisito, no un detalle.** Estimamos el costo por día al elegir la nube (ADR 0005), pero no lo pusimos contra el crédito total: con USD 40, ni Dev solo llegaba a la defensa. Dev pasó a pausarse (ADR 0007), y ni así llega a la última semana de defensas. El plan está en el ADR 0005: destruir Dev después de la primera corrida completa, y volver a crearlo con el CD para la defensa.
+**El crédito es un requisito, no un detalle.** Estimamos el costo por día al elegir la nube (ADR 0005), pero no lo pusimos contra el crédito total: con USD 40, ni Dev solo llegaba a la defensa. Dev pasó a pausarse (ADR 0007), y ni así llega a la última semana de defensas. Así lo hicimos, como plantea el ADR 0005: el 2/12 recreamos Dev de cero para las pruebas del lab ([informe de observabilidad](informes/observabilidad.md)) y lo destruimos al terminar. Para la defensa se vuelve a crear con el CD o con `scripts/cd/desplegar.sh` (README, "Desplegar Dev desde cero").
 
 ## Observabilidad
 

@@ -7,6 +7,7 @@
   - 5: "no se puede repetir un despliegue de la misma manera".
 - **Actualización (2026-11-22):** el builder de Go pasó de `golang:1.24-trixie` a `golang:1.27-trixie`, y carts aplica en el build los parches de Debian que la imagen base todavía no trae, por las vulnerabilidades que encontró el escaneo de imágenes (ver el [ADR 0003](0003-ci-y-quality-gates.md) y el [informe de seguridad](../informes/seguridad.md)). Las mediciones de este ADR son de la versión original.
 - **Actualización (2026-12-02, con el #48):** el comando de carts suma `--timeout-keep-alive 65`, así uvicorn mantiene las conexiones inactivas más que el ALB. Un comando propio también tiene que llevarlo (ver "Cómo usar las imágenes desde compose o ECS"). En checkout, el keep-alive más largo no demora el apagado: ya cerrando, cada respuesta que termina cierra las conexiones inactivas, así que sale con 0 aunque el `SIGTERM` llegue con un request en curso.
+- **Actualización (2026-12-04):** los digests de las imágenes base no se fijaron, y Dependabot sigue sin activar ([informe de seguridad](../informes/seguridad.md), recomendación 4). Lo desplegado se puede repetir igual: el CI publica cada imagen en GHCR con el SHA del commit, y Terraform despliega ese tag ([ADR 0007](0007-cd.md)), así que una versión vuelve siempre a la misma imagen. Lo que no se puede repetir es reconstruirla: un build nuevo puede tomar otra base de la misma serie. Queda como mejora, junto con Dependabot. Los healthchecks se resolvieron en ECS con los balanceadores (ver "Healthchecks").
 
 ## Contexto
 
@@ -70,7 +71,7 @@ En los casos de 143 y 2 se cortan los pedidos en curso. Detrás de un balanceado
 **Sin `latest`, pero tampoco versiones exactas.**
 - Los tags siguen una serie: `22`, `1.24` y `3.12`.
 - En distroless, el nombre fija Node 22 y Debian 13, y `:nonroot` sigue la última imagen publicada.
-- Los digests usados están en la evidencia. Fijarlos con `@sha256` y actualizarlos con Dependabot queda para el bloque de CI.
+- Los digests usados están en la evidencia. Fijarlos con `@sha256` y actualizarlos con Dependabot quedaba para el bloque de CI, y no se hizo: queda como mejora (ver la actualización del 2026-12-04).
 
 ## Alternativas consideradas
 
@@ -111,7 +112,7 @@ En los casos de 143 y 2 se cortan los pedidos en curso. Detrás de un balanceado
   - En `command` va solo el script de Node (por ejemplo `["dist/app.js"]`).
   - No hay que sobreescribir `entrypoint`: ui y admin perderían `tini`, y todas perderían `--no-global-search-paths`.
   - En carts, un comando propio tiene que mantener el `exec` o usar la forma `["uvicorn", ...]`. En los dos casos tiene que llevar `--timeout-keep-alive 65`: sin esa opción, uvicorn cierra las conexiones inactivas a los 5 s, antes que el ALB (60 s), y el ALB puede responder 502.
-- **Healthchecks.** No hay `curl`, pero se puede usar el runtime de la imagen: `node -e` con `fetch` en las de Node, o `python -c` en carts. Está pendiente decidir cómo se chequean los servicios internos (catalog, carts, checkout y orders) en el bloque de ECS. ui y admin pueden usar el health check del balanceador.
+- **Healthchecks.** No hay `curl`, pero se puede usar el runtime de la imagen: `node -e` con `fetch` en las de Node, o `python -c` en carts. En ECS se resolvió con los balanceadores: ui y admin usan el health check del ALB público, y catalog, carts, checkout y orders, el de sus target groups en el ALB interno, los dos en `/health`. El health check de contenedor queda pendiente (README de `infra/`, "Pendiente").
 - **Filesystem de solo lectura (`readonlyRootFilesystem` en ECS).** Los seis servicios funcionan así, pero `/tmp` también queda de solo lectura: si algún día hace falta, hay que montar un volumen efímero.
 - **Dos imágenes finales para Go**, por cgo en catalog.
 - **Go 1.24 ya no recibe parches de seguridad**, y la imagen `golang:1.24-trixie` no se actualiza desde febrero de 2026. Es esperable que el escaneo marque vulnerabilidades de la biblioteca estándar; se resuelve en el bloque de seguridad, subiendo de versión.
