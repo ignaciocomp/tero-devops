@@ -35,7 +35,7 @@ Fuente: [`arquitectura-observabilidad.mmd`](arquitectura-observabilidad.mmd). El
 
 ![CI](ci.svg)
 
-Fuente: [`ci.mmd`](ci.mmd). Las etapas de seguridad van en rojo. Detalle en `.github/workflows/ci.yml` y el ADR 0003.
+Fuente: [`ci.mmd`](ci.mmd). Las etapas de seguridad van en rojo, y SonarQube Cloud va en gris y punteado, porque está inactivo ([#20](https://github.com/ignaciocomp/tero-devops/issues/20)). Detalle en `.github/workflows/ci.yml` y el ADR 0003.
 
 - Corre en cada PR y de nuevo en el push a `main`, al mergear.
 - **Gitleaks, Semgrep y Trivy sobre las dependencias** frenan las imágenes: si alguno falla, no se construyen.
