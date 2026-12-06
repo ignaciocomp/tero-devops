@@ -91,7 +91,7 @@ Es el caso al que apunta la recomendación 4: Dependabot avisa cuando una vulner
 
 El gate falla con las CRITICAL y HIGH que **tienen** parche (`--ignore-unfixed`). Las que no tienen parche no lo hacen fallar: el paso de informe del pipeline las lista en cada corrida, y acá quedan registradas con su justificación y una fecha de revisión. Todas son paquetes del sistema operativo de las imágenes base (Debian 13).
 
-No van en `.trivyignore`. Al principio estaban también ahí, y en la revisión del PR #41 apareció el problema: una entrada en `.trivyignore` ignora la CVE aunque salga el parche, así que hasta el vencimiento el gate habría pasado con una vulnerabilidad que ya tenía arreglo. `.trivyignore` queda solo para las que tienen parche y todavía no se pueden aplicar: desde el 2026-12-04, las dos de OpenSSL de la sección siguiente.
+No van en `.trivyignore`. Al principio estaban también ahí, y en la revisión del PR #41 apareció el problema: una entrada en `.trivyignore` ignora la CVE aunque salga el parche, así que hasta el vencimiento el gate habría pasado con una vulnerabilidad que ya tenía arreglo. `.trivyignore` queda solo para las que tienen parche y todavía no se pueden aplicar (hoy, ninguna: las dos de OpenSSL de la sección siguiente estuvieron del 2026-12-04 al 2026-12-06).
 
 | CVE | Paquete | Imágenes | Por qué se acepta | Revisión |
 |---|---|---|---|---|
@@ -106,7 +106,7 @@ Cuando Debian publique un parche, el gate falla en la corrida siguiente, porque 
 
 ### Excepciones en `.trivyignore`
 
-El 2026-12-04 pasó lo que describe el párrafo anterior. Debian publicó el parche de OpenSSL (`libssl3t64` 3.5.10-1~deb13u1) para la CVE-2026-124709, que estaba en esta tabla, y para la CVE-2026-107494, nueva. El gate de imágenes empezó a fallar en ui, checkout y admin, que la traen de `gcr.io/distroless/nodejs22-debian13` y no tienen `apt` para actualizarla. carts ya trae el parche, por su `apt-get upgrade`. Las dos son DoS en QUIC, y los servicios sirven HTTP/1.1 sobre TCP, sin QUIC: el riesgo es el mismo que se aceptaba antes del parche. Por eso van a `.trivyignore` con vencimiento el 2026-12-11. Si para entonces la imagen distroless no trae el parche, el gate vuelve a fallar y se revisan de nuevo. Si lo trae antes, se sacan.
+El 2026-12-04 pasó lo que describe el párrafo anterior. Debian publicó el parche de OpenSSL (`libssl3t64` 3.5.10-1~deb13u1) para la CVE-2026-124709, que estaba en esta tabla, y para la CVE-2026-107494, nueva. El gate de imágenes empezó a fallar en ui, checkout y admin, que la traen de `gcr.io/distroless/nodejs22-debian13` y no tienen `apt` para actualizarla. carts ya trae el parche, por su `apt-get upgrade`. Las dos son DoS en QUIC, y los servicios sirven HTTP/1.1 sobre TCP, sin QUIC: el riesgo es el mismo que se aceptaba antes del parche. Por eso fueron a `.trivyignore` con vencimiento el 2026-12-11. El 2026-12-06, la imagen distroless nueva (`gcr.io/distroless/nodejs22-debian13@sha256:df9874dc…`) ya traía el parche: Trivy 0.76.2 no le encuentra ninguna HIGH ni CRITICAL. Ese día se sacaron las dos entradas en el [#76](https://github.com/ignaciocomp/tero-devops/pull/76): su CI reconstruye ui, checkout y admin con `--pull` sobre la imagen nueva, y el gate de imágenes es el que confirma que el parche llegó.
 
 ## Análisis estático (Semgrep)
 

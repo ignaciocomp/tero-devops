@@ -45,9 +45,12 @@ Los diagramas de un ambiente (red, servicios y datos, y observabilidad) están e
 | Tareas por servicio | 1 | 1 | 2 (admin, 1) |
 | Tareas en | Subredes públicas, con IP pública | Igual que Dev | Subredes privadas, detrás de un NAT |
 | PostgreSQL | `db.t4g.micro`, una zona | Igual que Dev | `db.t4g.small`, Multi-AZ |
+| Redis | `cache.t4g.micro`, un nodo, sin failover | Igual que Dev | Igual que Dev |
 | Backups de la base | 1 día | 1 día | 7 días y snapshot final |
 | Protección contra borrado | No | No | Base y ALB |
 | Retención de logs | 7 días | 7 días | 30 días |
+
+Redis tiene un solo nodo también en Prod, por costo (`num_cache_clusters = 1` en `modules/data`): la base tiene Multi-AZ y Redis no. Ahí checkout guarda solo los checkouts en curso, que son datos efímeros. Si el nodo se cae, hasta que ElastiCache lo reemplace checkout no puede empezar ni terminar compras, y las que estaban a medio hacer se pierden: el cliente las vuelve a empezar. El resto de la tienda sigue andando, porque el catálogo, los carritos y los pedidos están en la base. Ese corte de checkout es el riesgo que aceptamos por costo: una réplica con failover automático duplicaría el costo de Redis.
 
 En Dev y Test no hay NAT, para ahorrar: cuesta unos 32 USD por mes cada uno. Las tareas tienen IP pública para bajar las imágenes de GHCR, pero solo aceptan el 8080 desde los dos ALB.
 

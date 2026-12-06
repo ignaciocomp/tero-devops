@@ -578,12 +578,15 @@ tero-devops/
 │       ├── ci.yml      # CI: gates de seguridad y calidad, imágenes y publicación
 │       └── cd.yml      # CD: de Dev a Prod, con Newman como gate y rollback
 ├── .env.example        # Plantilla de variables (el .env real no se versiona)
+├── .gitattributes      # LF donde CRLF rompe algo: scripts, Lambda, pg_hba.conf, Gitleaks y Trivy
 ├── .gitleaks.toml      # Reglas de secretos (y .gitleaksignore con las excepciones)
+├── .semgrep/           # Reglas propias de Semgrep (tero.yml)
 ├── .trivyignore        # Excepciones de Trivy: CVE con parche que todavía no se puede aplicar
 ├── docker-compose.yml
 ├── init-db.sql
 ├── pg_hba.conf         # Acceso a PostgreSQL en compose: por la red, solo con TLS
 ├── sonar-project.properties  # Qué analiza SonarQube Cloud (job calidad del CI)
+├── CONTRIBUTING.md     # Cómo trabajamos: ramas, PRs, revisiones y el tablero
 ├── docs/
 │   ├── adr/            # Decisiones de arquitectura (ADR)
 │   ├── diagramas/      # Arquitectura, CI, CD y ramas: fuentes en Mermaid y sus imágenes
